@@ -1,0 +1,19 @@
+# Rahasia: jangan pernah masuk Git
+rahasia.properties
+*.jks
+*.keystore
+
+# Dokumen kerja pribadi, tidak ikut ke repo publik
+PRD.md
+egm_*
+
+# Hasil build dan setelan komputer masing-masing
+.gradle/
+build/
+.kotlin/
+local.properties
+.idea/
+.claude/
+*.iml
+captures/
+.DS_Store

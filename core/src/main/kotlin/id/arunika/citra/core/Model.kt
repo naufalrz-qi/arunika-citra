@@ -1,0 +1,201 @@
+package id.arunika.citra.core
+
+import java.util.UUID
+
+/** 1 detik. Habis dibagi 24, 25, 30, dan 60 fps, jadi batas frame selalu bilangan bulat. */
+const val SECOND = 705_600_000L
+
+val FPS_CHOICES = listOf(24, 25, 30, 60)
+
+fun frameTicks(fps: Int): Long = SECOND / fps
+fun roundToFrame(t: Long, fps: Int): Long = frameTicks(fps).let { f -> Math.floorDiv(t + f / 2, f) * f }
+fun floorToFrame(t: Long, fps: Int): Long = frameTicks(fps).let { f -> Math.floorDiv(t, f) * f }
+fun seconds(s: Double): Long = Math.round(s * SECOND)
+fun newId(): String = UUID.randomUUID().toString().take(8)
+
+enum class MediaType { VIDEO, IMAGE, AUDIO }
+
+data class Media(
+    val id: String,
+    val type: MediaType,
+    val name: String,
+    val uri: String,
+    /** 0 untuk gambar, karena boleh dipanjangkan bebas. */
+    val duration: Long = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val hasAudio: Boolean = false,
+    val missing: Boolean = false,
+)
+
+data class FontFile(val id: String, val name: String, val path: String)
+
+data class Project(
+    val id: String,
+    val name: String,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val rootCompositionId: String,
+    val compositions: List<Composition>,
+    val media: List<Media> = emptyList(),
+    val fonts: List<FontFile> = emptyList(),
+    val layersFollowClips: Boolean = true,
+    val schemaVersion: Int = 1,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
+) {
+    val frame: Long get() = frameTicks(fps)
+    val root: Composition get() = composition(rootCompositionId)
+    val duration: Long get() = root.duration(fps)
+    fun composition(id: String): Composition = compositions.first { it.id == id }
+    fun findComposition(id: String): Composition? = compositions.find { it.id == id }
+    fun media(id: String?): Media? = media.find { it.id == id }
+
+    /** Media hilang yang benar-benar dipakai di timeline. Export ditahan selama daftar ini berisi. */
+    fun missingMedia(): List<Media> {
+        val used = compositions.flatMap { it.all }.mapNotNull { it.mediaId }.toSet()
+        return media.filter { it.missing && it.id in used }
+    }
+}
+
+data class Composition(
+    val id: String,
+    val name: String,
+    /** Klip track utama, berurutan. Waktu mulainya dihitung, jadi celah tidak mungkin terjadi. */
+    val mainTrack: List<Layer> = emptyList(),
+    /** Layer bebas dari yang paling bawah ke yang paling atas. */
+    val layers: List<Layer> = emptyList(),
+    val transitions: List<Transition> = emptyList(),
+    val markers: List<Marker> = emptyList(),
+) {
+    val all: List<Layer> get() = mainTrack + layers
+    fun find(id: String?): Layer? = mainTrack.find { it.id == id } ?: layers.find { it.id == id }
+    fun isMain(id: String): Boolean = mainTrack.any { it.id == id }
+
+    fun startOf(id: String, fps: Int): Long {
+        var t = 0L
+        for (c in mainTrack) { if (c.id == id) return t; t += c.duration(fps) }
+        return layers.first { it.id == id }.start
+    }
+
+    fun endOf(id: String, fps: Int): Long = startOf(id, fps) + find(id)!!.duration(fps)
+    fun mainEnd(fps: Int): Long = mainTrack.sumOf { it.duration(fps) }
+
+    /** Mengikuti akhir elemen visual terakhir. Musik yang lebih panjang terpotong di titik itu. */
+    fun duration(fps: Int): Long {
+        val visual = layers.filter { it.type != LayerType.AUDIO && it.type != LayerType.ADJUSTMENT }
+        if (mainTrack.isEmpty() && visual.isEmpty()) return layers.maxOfOrNull { it.start + it.duration(fps) } ?: 0
+        return maxOf(mainEnd(fps), visual.maxOfOrNull { it.start + it.duration(fps) } ?: 0)
+    }
+
+    fun mapLayers(f: (Layer) -> Layer): Composition = copy(mainTrack = mainTrack.map(f), layers = layers.map(f))
+}
+
+enum class LayerType { VIDEO, IMAGE, AUDIO, TEXT, SHAPE, LINE, ADJUSTMENT, COMPOSITION }
+
+/**
+ * Satu elemen di timeline. Panjangnya selalu berasal dari potongan sumber dan kecepatan.
+ * Untuk teks, shape, gambar, dan adjustment, "sumber" tidak terbatas dan kecepatannya tetap 100.
+ */
+data class Layer(
+    val id: String,
+    val type: LayerType,
+    val name: String,
+    val sourceOut: Long,
+    val sourceIn: Long = 0,
+    val speedPercent: Int = 100,
+    val start: Long = 0,
+    val anchorClipId: String? = null,
+    val mediaId: String? = null,
+    val compositionId: String? = null,
+    // Posisi dan ukuran relatif terhadap kanvas: 0,5 berarti tengah, 1 berarti selebar kanvas.
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val width: Float = 1f,
+    val height: Float = 1f,
+    val scale: Float = 1f,
+    val rotation: Float = 0f,
+    val opacity: Float = 1f,
+    val volume: Float = 1f,
+    val fadeIn: Long = 0,
+    val fadeOut: Long = 0,
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
+    val adjustment: Adjustment = Adjustment(),
+    val mask: Mask? = null,
+    val chromaKey: ChromaKey? = null,
+    val text: TextStyle? = null,
+    val shape: ShapeStyle? = null,
+    val keyframes: List<Keyframe> = emptyList(),
+) {
+    /** Durasi di timeline = potongan sumber dibagi kecepatan, dibulatkan ke frame, minimal 1 frame. */
+    fun duration(fps: Int): Long =
+        roundToFrame((sourceOut - sourceIn) * 100 / speedPercent, fps).coerceAtLeast(frameTicks(fps))
+
+    fun sourceAt(local: Long): Long = sourceIn + local * speedPercent / 100
+    val isVisual: Boolean get() = type != LayerType.AUDIO
+    val hasSpeed: Boolean get() = type == LayerType.VIDEO || type == LayerType.AUDIO || type == LayerType.COMPOSITION
+}
+
+data class Adjustment(
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val temperature: Float = 0f,
+) {
+    val isNeutral: Boolean get() = this == Adjustment()
+}
+
+enum class MaskShape { RECT, ELLIPSE, SPLIT, LAYER }
+
+/** Posisi dan ukuran mask bentuk dasar relatif terhadap layernya, jadi ikut bergerak bersama layer. */
+data class Mask(
+    val shape: MaskShape,
+    val sourceLayerId: String? = null,
+    val feather: Float = 0f,
+    val inverted: Boolean = false,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val width: Float = 0.6f,
+    val height: Float = 0.6f,
+    val rotation: Float = 0f,
+)
+
+data class ChromaKey(val color: Long = 0xFF00B140, val tolerance: Float = 0.35f, val softness: Float = 0.1f)
+
+enum class TextAlign { LEFT, CENTER, RIGHT }
+
+data class TextStyle(
+    val text: String,
+    val font: String = "sans",
+    /** Tinggi huruf relatif terhadap tinggi kanvas. */
+    val size: Float = 0.06f,
+    val color: Long = 0xFFFFFFFF,
+    val align: TextAlign = TextAlign.CENTER,
+    val strokeWidth: Float = 0f,
+    val strokeColor: Long = 0xFF000000,
+)
+
+enum class ShapeKind { RECT, ELLIPSE, TRIANGLE, LINE }
+
+data class ShapeStyle(
+    val kind: ShapeKind,
+    val fill: Long? = 0xFFF7D070,
+    val strokeColor: Long = 0xFFFFFFFF,
+    /** Tebal garis relatif terhadap lebar kanvas. */
+    val strokeWidth: Float = 0f,
+)
+
+enum class TransitionType { CROSSFADE, FADE_BLACK, SLIDE }
+
+/** Berada tepat di tengah batas dua klip, jadi durasi total tidak berubah. */
+data class Transition(val leftId: String, val rightId: String, val type: TransitionType, val duration: Long)
+
+data class Marker(val id: String, val time: Long, val name: String, val color: Long = 0xFFFF5252)
+
+/** Penolakan yang alasannya boleh langsung ditampilkan ke pengguna. */
+class EditRejected(val reason: String) : Exception(reason)
+
+/** Hasil edit yang perlu diberitahukan ke pengguna, misalnya mask yang ikut terlepas. */
+data class Edit(val project: Project, val note: String? = null)

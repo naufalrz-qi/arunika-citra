@@ -1,0 +1,223 @@
+package id.arunika.citra.core
+
+import kotlin.math.abs
+
+/** Panjang isi composition saat dipakai sebagai klip. Isi yang kosong tetap dihitung 1 frame. */
+private fun Project.contentLength(c: Composition): Long = c.duration(fps).coerceAtLeast(frame)
+
+/** Batas akhir sumber sebuah layer, atau null kalau boleh dipanjangkan bebas. */
+fun Project.sourceLimit(l: Layer): Long? = when (l.type) {
+    LayerType.VIDEO, LayerType.AUDIO -> media(l.mediaId)?.duration?.takeIf { it > 0 }
+    LayerType.COMPOSITION -> findComposition(l.compositionId ?: "")?.let { contentLength(it) }
+    else -> null
+}
+
+/**
+ * Satu-satunya jalan untuk mengubah isi composition. Semua aturan yang harus selalu benar
+ * dijalankan di sini: layer ikut klipnya, transisi tetap sah, dan durasi merambat ke luar.
+ */
+fun Project.edit(compId: String, change: (Composition) -> Composition): Project {
+    val before = composition(compId)
+    val after = settle(before, change(before))
+    if (after == before) return this
+    var p = copy(compositions = compositions.map { if (it.id == compId) after else it })
+    val old = contentLength(before)
+    val new = contentLength(after)
+    if (old != new) {
+        for (parent in p.compositions.filter { c -> c.all.any { it.compositionId == compId } }) {
+            p = p.edit(parent.id) { c -> c.mapLayers { if (it.compositionId == compId) it.refit(old, new, frame) else it } }
+        }
+    }
+    return p
+}
+
+/** Composition yang belum di-trim mengikuti isinya. Yang sudah di-trim hanya berubah kalau isinya lebih pendek. */
+private fun Layer.refit(old: Long, new: Long, frame: Long): Layer = when {
+    sourceIn == 0L && sourceOut == old -> copy(sourceOut = new)
+    sourceOut > new -> copy(sourceOut = new, sourceIn = sourceIn.coerceAtMost((new - frame).coerceAtLeast(0)))
+    else -> this
+}
+
+private fun Project.settle(before: Composition, after: Composition): Composition {
+    fun starts(c: Composition) = buildMap { var t = 0L; for (k in c.mainTrack) { put(k.id, t); t += k.duration(fps) } }
+    val old = starts(before)
+    val new = starts(after)
+    val shifted = after.layers.map { l ->
+        val a = old[l.anchorClipId]
+        val b = new[l.anchorClipId]
+        val start = if (layersFollowClips && l.type != LayerType.AUDIO && a != null && b != null) l.start + b - a else l.start
+        l.copy(start = start.coerceAtLeast(0))
+    }
+    // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya.
+    val anchored = shifted.map { l ->
+        val clip = after.mainTrack.find { l.start >= new.getValue(it.id) && l.start < new.getValue(it.id) + it.duration(fps) }
+        l.copy(anchorClipId = if (l.type == LayerType.AUDIO) null else clip?.id)
+    }
+    val transitions = after.transitions.mapNotNull { t ->
+        val i = after.mainTrack.indexOfFirst { it.id == t.leftId }
+        val right = after.mainTrack.getOrNull(i + 1)
+        if (i < 0 || right?.id != t.rightId) return@mapNotNull null
+        val max = maxTransition(after.mainTrack[i], right)
+        if (max < frame) null else t.copy(duration = t.duration.coerceIn(frame, max))
+    }
+    return after.copy(layers = anchored, transitions = transitions, markers = after.markers.sortedBy { it.time })
+}
+
+/** Paling panjang setengah dari klip yang lebih pendek. */
+fun Project.maxTransition(left: Layer, right: Layer): Long =
+    floorToFrame(minOf(left.duration(fps), right.duration(fps)) / 2, fps)
+
+private fun Composition.require(id: String): Layer {
+    val l = find(id) ?: throw EditRejected("Layer sudah tidak ada.")
+    if (l.locked) throw EditRejected("“${l.name}” terkunci. Buka kuncinya dulu di daftar layer.")
+    return l
+}
+
+/** Mengubah satu layer yang tidak terkunci. */
+fun Project.change(compId: String, layerId: String, f: (Layer) -> Layer): Project {
+    composition(compId).require(layerId)
+    return edit(compId) { c -> c.mapLayers { if (it.id == layerId) f(it) else it } }
+}
+
+/** Frame di titik split menjadi milik klip kedua. */
+fun Project.split(compId: String, layerId: String, at: Long): Project {
+    val c = composition(compId)
+    val l = c.require(layerId)
+    val local = roundToFrame(at, fps) - c.startOf(layerId, fps)
+    if (local < frame || local > l.duration(fps) - frame) {
+        throw EditRejected("Geser playhead ke tengah “${l.name}” untuk memotongnya.")
+    }
+    val (k1, k2) = l.splitKeys(local)
+    val cut = l.sourceAt(local)
+    val first = l.copy(sourceOut = cut, keyframes = k1, fadeOut = 0)
+    val second = l.copy(id = newId(), sourceIn = cut, start = l.start + local, keyframes = k2, fadeIn = 0)
+    fun List<Layer>.replaced() = flatMap { if (it.id == layerId) listOf(first, second) else listOf(it) }
+    return edit(compId) { k ->
+        k.copy(
+            mainTrack = k.mainTrack.replaced(),
+            layers = k.layers.replaced(),
+            // Transisi tetap di tepi luar: yang kanan pindah ke klip kedua.
+            transitions = k.transitions.map { if (it.leftId == layerId) it.copy(leftId = second.id) else it },
+        )
+    }
+}
+
+fun Project.delete(compId: String, ids: Set<String>): Edit {
+    val c = composition(compId)
+    ids.forEach { c.require(it) }
+    val orphans = c.all.filter { it.id !in ids && it.mask?.sourceLayerId in ids }
+    val p = edit(compId) { k ->
+        k.copy(
+            mainTrack = k.mainTrack.filterNot { it.id in ids },
+            layers = k.layers.filterNot { it.id in ids },
+        ).mapLayers { if (it.mask?.sourceLayerId in ids) it.copy(mask = null) else it }
+    }
+    return Edit(p, if (orphans.isEmpty()) null else "Mask di “${orphans.first().name}” dilepas karena layer sumbernya dihapus.")
+}
+
+/** Menggeser tepi kiri sejauh [delta] di timeline. Positif berarti memendekkan. */
+fun Project.trimStart(compId: String, layerId: String, delta: Long): Project {
+    val c = composition(compId)
+    val l = c.require(layerId)
+    var d = roundToFrame(delta, fps).coerceAtMost(l.duration(fps) - frame)
+    if (sourceLimit(l) != null) d = d.coerceAtLeast(-floorToFrame(l.sourceIn * 100 / l.speedPercent, fps))
+    if (!c.isMain(layerId)) d = d.coerceAtLeast(-l.start)
+    return change(compId, layerId) {
+        it.copy(sourceIn = it.sourceIn + d * it.speedPercent / 100, start = it.start + d).shiftKeys(-d)
+    }
+}
+
+/** Menggeser tepi kanan sejauh [delta] di timeline. Negatif berarti memendekkan. */
+fun Project.trimEnd(compId: String, layerId: String, delta: Long): Project {
+    val l = composition(compId).require(layerId)
+    val d = roundToFrame(delta, fps).coerceAtLeast(frame - l.duration(fps))
+    val limit = sourceLimit(l) ?: Long.MAX_VALUE
+    return change(compId, layerId) { it.copy(sourceOut = (it.sourceOut + d * it.speedPercent / 100).coerceAtMost(limit)) }
+}
+
+fun Project.setSpeed(compId: String, layerId: String, percent: Int): Project {
+    val p = percent.coerceIn(25, 400)
+    return change(compId, layerId) { l ->
+        l.copy(speedPercent = p, keyframes = l.keyframes.map { it.copy(time = it.time * l.speedPercent / p) })
+    }
+}
+
+fun Project.moveClip(compId: String, layerId: String, toIndex: Int): Project {
+    val l = composition(compId).require(layerId)
+    return edit(compId) { c ->
+        val rest = c.mainTrack - l
+        c.copy(mainTrack = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), l) })
+    }
+}
+
+fun Project.moveLayer(compId: String, layerId: String, start: Long): Project =
+    change(compId, layerId) { it.copy(start = roundToFrame(start, fps).coerceAtLeast(0)) }
+
+/** Urutan tumpukan. Indeks 0 adalah layer paling bawah. */
+fun Project.restack(compId: String, layerId: String, toIndex: Int): Project = edit(compId) { c ->
+    val l = c.layers.find { it.id == layerId } ?: return@edit c
+    val rest = c.layers - l
+    c.copy(layers = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), l) })
+}
+
+fun Project.addClip(compId: String, layer: Layer, index: Int): Project = edit(compId) { c ->
+    c.copy(mainTrack = c.mainTrack.toMutableList().apply { add(index.coerceIn(0, size), layer) })
+}
+
+fun Project.addLayer(compId: String, layer: Layer): Project = edit(compId) { it.copy(layers = it.layers + layer) }
+
+fun Project.setTransition(compId: String, leftId: String, type: TransitionType?, duration: Long): Project {
+    val c = composition(compId)
+    val i = c.mainTrack.indexOfFirst { it.id == leftId }
+    val right = c.mainTrack.getOrNull(i + 1) ?: throw EditRejected("Transisi butuh dua klip utama yang bersebelahan.")
+    if (type != null && maxTransition(c.mainTrack[i], right) < frame) throw EditRejected("Klipnya terlalu pendek untuk diberi transisi.")
+    return edit(compId) { k ->
+        val rest = k.transitions.filterNot { it.leftId == leftId }
+        k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps)))
+    }
+}
+
+fun Project.putMarker(compId: String, marker: Marker): Project = edit(compId) { c ->
+    c.copy(markers = c.markers.filterNot { it.id == marker.id } + marker.copy(time = roundToFrame(marker.time, fps)))
+}
+
+fun Project.removeMarker(compId: String, id: String): Project =
+    edit(compId) { c -> c.copy(markers = c.markers.filterNot { it.id == id }) }
+
+/** Titik yang boleh ditempeli: tepi klip dan layer, marker, awal proyek, dan [extra] (misalnya playhead). */
+fun Project.snapPoints(compId: String, exceptId: String? = null, extra: List<Long> = emptyList()): List<Long> {
+    val c = composition(compId)
+    val edges = c.all.filter { it.id != exceptId }.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) }
+    return (edges + c.markers.map { it.time } + extra + 0L).distinct()
+}
+
+fun snap(t: Long, points: List<Long>, threshold: Long): Long =
+    points.minByOrNull { abs(it - t) }?.takeIf { abs(it - t) <= threshold } ?: t
+
+/** Mengganti file yang hilang. Klip dipendekkan kalau file barunya lebih pendek. */
+fun Project.relink(mediaId: String, new: Media): Edit {
+    var shortened = 0
+    val media = media.map { if (it.id == mediaId) new.copy(id = mediaId, missing = false) else it }
+    var p = copy(media = media)
+    for (c in compositions.filter { k -> k.all.any { it.mediaId == mediaId } }) {
+        p = p.edit(c.id) { k ->
+            k.mapLayers { l ->
+                if (l.mediaId != mediaId || new.duration <= 0 || l.sourceOut <= new.duration) return@mapLayers l
+                shortened++
+                l.copy(sourceOut = new.duration, sourceIn = l.sourceIn.coerceAtMost((new.duration - frame).coerceAtLeast(0)))
+            }
+        }
+    }
+    return Edit(p, if (shortened > 0) "File pengganti lebih pendek, jadi $shortened klip ikut dipendekkan." else null)
+}
+
+/** Menyalin [value] ke semua klip video dan gambar di timeline ini, kecuali yang terkunci. */
+fun Project.applyAdjustmentToAll(compId: String, value: Adjustment, exceptId: String? = null): Project = edit(compId) { c ->
+    c.mapLayers {
+        val target = (it.type == LayerType.VIDEO || it.type == LayerType.IMAGE) && it.id != exceptId && !it.locked
+        if (target) it.withAdjustment(value) else it
+    }
+}
+
+/** Keyframe warna di klip tujuan dihapus. Kalau tidak, nilai yang ditempel tidak akan terlihat. */
+fun Layer.withAdjustment(value: Adjustment): Layer = clearKeys(PropGroup.ADJUSTMENT).copy(adjustment = value)

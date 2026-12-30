@@ -1,0 +1,122 @@
+package id.arunika.citra.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TimelineTest {
+    @Test fun `tahap 1 - split 10 detik di detik 4 lalu hapus klip pertama`() {
+        var p = project(listOf(clip("a", 10.0))).split(ROOT, "a", 4 * S)
+        assertEquals(listOf(4.0, 6.0), p.root.mainTrack.map { it.duration(30).toDouble() / S })
+        val second = p.root.mainTrack[1]
+        assertEquals("Frame di titik split milik klip kedua", second.id, p.itemsAt(ROOT, 4 * S).single().layer.id)
+        assertEquals("a", p.itemsAt(ROOT, 4 * S - p.frame).single().layer.id)
+        p = p.delete(ROOT, setOf("a")).project
+        near(6.0, p.total()); near(0.0, p.at(second.id))
+    }
+
+    @Test fun `tahap 1 - kecepatan 2x memendekkan klip dan klip setelahnya merapat`() {
+        val p = project(listOf(clip("a", 6.0), clip("b", 5.0))).setSpeed(ROOT, "a", 200)
+        near(3.0, p.len("a")); near(3.0, p.at("b"))
+        near(12.0, p.setSpeed(ROOT, "a", 50).len("a"))
+        near(2.0, p.root.find("a")!!.sourceAt(S).toDouble() / S)
+    }
+
+    @Test fun `tahap 1 - crossfade tidak mengubah durasi`() {
+        val p = project(listOf(clip("a", 5.0), clip("b", 5.0))).setTransition(ROOT, "a", TransitionType.CROSSFADE, S)
+        near(10.0, p.total())
+        val mid = p.itemsAt(ROOT, 5 * S)
+        assertEquals(listOf("a", "b"), mid.map { it.layer.id }); near(0.5f, mid[1].alpha)
+        assertEquals(1, p.itemsAt(ROOT, 5 * S - S / 2 - p.frame).size)
+        assertEquals(1, p.itemsAt(ROOT, 5 * S + S / 2).size)
+    }
+
+    @Test fun `transisi paling panjang setengah klip yang lebih pendek`() {
+        val p = project(listOf(clip("a", 2.0), clip("b", 5.0))).setTransition(ROOT, "a", TransitionType.SLIDE, 3 * S)
+        assertEquals(S, p.root.transitions.single().duration)
+        assertEquals("Ikut memendek saat klip di-trim", S / 2, p.trimEnd(ROOT, "a", -S).root.transitions.single().duration)
+    }
+
+    @Test fun `sisa video habis menahan frame pertama dan terakhir`() {
+        val p = project(listOf(clip("a", 5.0, 55.0), clip("b", 5.0))).setTransition(ROOT, "a", TransitionType.CROSSFADE, 2 * S)
+        val before = p.itemsAt(ROOT, 4 * S + S / 2)
+        assertEquals(0L, before[1].source)
+        assertEquals(60 * S - p.frame, p.itemsAt(ROOT, 5 * S + S / 2)[0].source)
+    }
+
+    @Test fun `transisi hilang saat pasangannya berpisah dan pindah saat split`() {
+        val p = project(listOf(clip("a", 4.0), clip("b", 4.0), clip("c", 4.0)))
+            .setTransition(ROOT, "a", TransitionType.CROSSFADE, S).setTransition(ROOT, "b", TransitionType.SLIDE, S)
+        assertTrue(p.moveClip(ROOT, "c", 0).root.transitions.single().leftId == "a")
+        assertTrue(p.delete(ROOT, setOf("b")).project.root.transitions.isEmpty())
+        val s = p.split(ROOT, "b", 6 * S).root
+        assertEquals(setOf("a" to "b", s.mainTrack[2].id to "c"), s.transitions.map { it.leftId to it.rightId }.toSet())
+    }
+
+    @Test fun `semua durasi jatuh di batas frame`() {
+        for (fps in FPS_CHOICES) for (speed in listOf(25, 33, 70, 130, 400)) {
+            val p = project(listOf(clip("a", 1.0), clip("b", 1.0)), fps = fps).setSpeed(ROOT, "a", speed)
+            assertEquals(0L, p.root.startOf("b", fps) % p.frame)
+        }
+        assertEquals(frameTicks(30), project(listOf(clip("a", 0.05))).setSpeed(ROOT, "a", 400).root.mainTrack[0].duration(30))
+    }
+
+    @Test fun `split lalu hapus membawa layer bersama klipnya`() {
+        val p = project(listOf(clip("a", 10.0)), listOf(text("t", 6.0, 1.0))).split(ROOT, "a", 4 * S)
+        near(2.0, p.delete(ROOT, setOf("a")).project.at("t"))
+    }
+
+    @Test fun `layer ikut klip di bawahnya, bisa dimatikan, dan tidak ikut terhapus`() {
+        val p = project(listOf(clip("a", 4.0), clip("b", 4.0)), listOf(text("t", 5.0, 1.0)))
+        assertEquals("b", p.root.find("t")!!.anchorClipId)
+        near(3.0, p.trimEnd(ROOT, "a", -2 * S).at("t"))
+        near(5.0, p.copy(layersFollowClips = false).trimEnd(ROOT, "a", -2 * S).at("t"))
+        val gone = p.delete(ROOT, setOf("b")).project
+        near(5.0, gone.at("t")); assertNull(gone.root.find("t")!!.anchorClipId)
+        near(1.0, p.moveClip(ROOT, "b", 0).at("t"))
+    }
+
+    @Test fun `musik lebih panjang terpotong di elemen visual terakhir`() {
+        val music = Layer("lagu", LayerType.AUDIO, "lagu", sourceOut = 30 * S, mediaId = "m")
+        near(5.0, project(listOf(clip("a", 5.0)), listOf(music)).total())
+        near(8.0, project(listOf(clip("a", 5.0)), listOf(music, text("t", 6.0, 2.0))).total())
+    }
+
+    @Test fun `trim berhenti di batas file dan minimal 1 frame`() {
+        val p = project(listOf(clip("a", 5.0, 2.0)))
+        near(7.0, p.trimStart(ROOT, "a", -9 * S).len("a"))
+        near(58.0, p.trimEnd(ROOT, "a", 900 * S).len("a"))
+        assertEquals(p.frame, p.trimEnd(ROOT, "a", -9 * S).root.mainTrack[0].duration(30))
+        assertEquals(p.frame, p.trimStart(ROOT, "a", 9 * S).root.mainTrack[0].duration(30))
+    }
+
+    @Test fun `snap memilih titik terdekat dalam jangkauan`() {
+        val p = project(listOf(clip("a", 4.0))).putMarker(ROOT, Marker("r", 2 * S, "Ketukan"))
+        val points = p.snapPoints(ROOT)
+        assertEquals(2 * S, snap(2 * S + 5, points, 10)); assertEquals(3 * S, snap(3 * S, points, 10))
+    }
+
+    @Test fun `marker menempel ke waktu, bukan ke klip`() {
+        val p = project(listOf(clip("a", 4.0), clip("b", 4.0))).putMarker(ROOT, Marker("r", 5 * S, "Ketukan"))
+        assertEquals(5 * S, p.delete(ROOT, setOf("a")).project.root.markers.single().time)
+    }
+
+    @Test fun `file pengganti lebih pendek memendekkan klip`() {
+        val e = project(listOf(clip("a", 10.0))).relink("m", Media("x", MediaType.VIDEO, "baru.mp4", "contoh:2", duration = 6 * S))
+        near(6.0, e.project.len("a")); assertTrue(e.note!!.contains("1 klip"))
+    }
+
+    @Test fun `layer terkunci menolak diubah`() {
+        val p = project(listOf(clip("a", 4.0).copy(locked = true)))
+        assertTrue(rejected { p.split(ROOT, "a", 2 * S) }.contains("terkunci"))
+        assertTrue(rejected { p.delete(ROOT, setOf("a")) }.contains("terkunci"))
+    }
+
+    @Test fun `perkiraan ukuran export sama dengan tabel PRD`() {
+        fun mb(e: ExportPreset) = e.estimatedBytes(60 * S) / 1e6
+        near(114.0, mb(ExportPreset.P1080_60), 0.5); near(76.0, mb(ExportPreset.P1080_30), 0.5)
+        near(39.0, mb(ExportPreset.P720_30), 0.5); near(1.4, mb(ExportPreset.AUDIO), 0.05)
+        assertEquals(720 to 1280, ExportPreset.P720_30.size(project(emptyList())))
+    }
+}
