@@ -1,0 +1,191 @@
+package id.arunika.citra
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import id.arunika.citra.core.*
+
+enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, MASK, CHROMA, LAYERS, MARKER, RELINK }
+
+/** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
+@Stable
+class EditorState(project: Project) {
+    var history by mutableStateOf(History(project))
+        private set
+    val project: Project get() = history.project
+
+    /** Jejak dari timeline utama sampai composition yang sedang dibuka. */
+    var path by mutableStateOf(listOf(project.rootCompositionId))
+        private set
+    val compId: String get() = path.last()
+    val comp: Composition get() = project.composition(compId)
+    val duration: Long get() = comp.duration(project.fps)
+
+    var playhead by mutableLongStateOf(0L)
+        private set
+    var playing by mutableStateOf(false)
+    /** Lebar 1 detik di timeline, dalam dp. */
+    var zoom by mutableFloatStateOf(56f)
+
+    var selection by mutableStateOf(emptySet<String>())
+        private set
+    var multiSelect by mutableStateOf(false)
+        private set
+    val selected: Layer? get() = if (multiSelect) null else selection.singleOrNull()?.let { comp.find(it) }
+    var markerId by mutableStateOf<String?>(null)
+    var panel by mutableStateOf<Panel?>(null)
+    var keyGroup by mutableStateOf(PropGroup.POSITION)
+    var snapLine by mutableStateOf<Long?>(null)
+
+    var message by mutableStateOf<String?>(null)
+    var clipboard by mutableStateOf<Adjustment?>(null)
+    /** Kemajuan proxy simulasi per media, 0 sampai 1. */
+    val proxies = mutableStateMapOf<String, Float>()
+
+    /** Waktu playhead dari awal layer yang dipilih, selalu di dalam layer. */
+    val local: Long get() {
+        val l = selected ?: return 0
+        return (now - comp.startOf(l.id, project.fps)).coerceIn(0, l.duration(project.fps) - project.frame)
+    }
+    val now: Long get() = floorToFrame(playhead, project.fps)
+    val playheadOnSelected: Boolean get() = selected?.let { l ->
+        val s = comp.startOf(l.id, project.fps); now >= s && now < s + l.duration(project.fps)
+    } ?: false
+    val videosNow by derivedStateOf { this.project.videosAt(compId, now) }
+
+    fun seek(t: Long) { playhead = t.coerceIn(0, duration) }
+
+    /** Playhead jatuh tepat di awal frame, supaya split dan keyframe sesuai dengan gambar yang terlihat. */
+    fun seekFrame(t: Long) = seek(roundToFrame(t, project.fps))
+
+    /** Satu tindakan utuh. Penolakan dari logika edit langsung ditampilkan sebagai pesan. */
+    fun run(change: (Project) -> Project) = attempt { history = history.commit(change(project)); settle() }
+
+    fun runEdit(change: (Project) -> Edit) = attempt {
+        val e = change(project)
+        history = history.commit(e.project)
+        settle()
+        e.note?.let { message = it }
+    }
+
+    /** Dipanggil berkali-kali selama jari menggeser. [done] menutupnya menjadi satu langkah undo. */
+    fun live(change: (Project) -> Project) = attempt { history = history.beginGesture().live(change) }
+
+    fun done() { history = history.endGesture(); snapLine = null; settle() }
+
+    fun cancel() { history = history.cancelGesture(); snapLine = null; settle() }
+
+    private inline fun attempt(block: () -> Unit) = try { block() } catch (e: EditRejected) { message = e.reason }
+
+    fun editSelected(change: (Layer) -> Layer) { val id = selected?.id ?: return; run { it.change(compId, id, change) } }
+    fun liveSelected(change: (Layer) -> Layer) { val id = selected?.id ?: return; live { it.change(compId, id, change) } }
+
+    fun undo() { history = history.undo(); settle() }
+    fun redo() { history = history.redo(); settle() }
+
+    /** Membuang pilihan dan jejak yang sudah tidak ada, misalnya setelah undo menghapus composition yang sedang dibuka. */
+    private fun settle() {
+        val valid = mutableListOf(project.rootCompositionId)
+        for (id in path.drop(1)) {
+            if (project.composition(valid.last()).all.none { it.compositionId == id }) break
+            valid += id
+        }
+        if (valid != path) { path = valid; clearSelection() }
+        val alive = selection.filterTo(mutableSetOf()) { comp.find(it) != null }
+        if (alive != selection) { selection = alive; if (alive.isEmpty() && panel.needsLayer) panel = null }
+        if (panel == Panel.MARKER && comp.markers.none { it.id == markerId }) panel = null
+        if (playhead > duration) playhead = duration
+    }
+
+    fun select(id: String) {
+        if (multiSelect) { selection = if (id in selection) selection - id else selection + id; return }
+        if (selection != setOf(id)) { selection = setOf(id); if (panel != Panel.KEYFRAME && panel != Panel.LAYERS && panel != Panel.TRANSFORM && panel != Panel.COLOR) panel = null }
+        if (panel == Panel.KEYFRAME || panel == Panel.TRANSFORM || panel == Panel.COLOR) if (selected?.supports(panel!!) != true) panel = null
+    }
+
+    fun clearSelection() { selection = emptySet(); multiSelect = false; if (panel.needsLayer) panel = null }
+
+    fun startMultiSelect() { multiSelect = true; panel = null }
+
+    fun open(compositionId: String) { path = path + compositionId; clearSelection(); panel = null; playing = false; playhead = 0 }
+
+    fun openPath(index: Int) {
+        if (index >= path.lastIndex) return
+        path = path.take(index + 1); clearSelection(); panel = null; playing = false; seek(playhead)
+    }
+
+    fun split() {
+        val target = selected ?: comp.mainTrack.find { now >= comp.startOf(it.id, project.fps) && now < comp.endOf(it.id, project.fps) }
+        if (target == null) { message = "Pilih klip atau layer yang mau dipotong."; return }
+        run { it.split(compId, target.id, now) }
+    }
+
+    fun delete() { val ids = selection; if (ids.isNotEmpty()) { runEdit { it.delete(compId, ids) }; if (selection.isEmpty()) multiSelect = false } }
+
+    fun duplicate() { val id = selected?.id ?: return; attempt { val (p, new) = project.duplicate(compId, id); history = history.commit(p); settle(); select(new) } }
+
+    fun group() = attempt {
+        val n = project.compositions.size
+        val (p, id) = project.group(compId, selection, "Composition $n")
+        history = history.commit(p); multiSelect = false; selection = setOf(id); settle()
+        message = "Digabung menjadi composition. Ketuk Buka untuk mengedit isinya."
+    }
+
+    fun insertComposition(id: String) = attempt {
+        val (p, layer) = project.insertComposition(compId, id, now)
+        history = history.commit(p); settle(); panel = null; select(layer)
+    }
+
+    fun add(layer: Layer, main: Boolean, media: Media? = null, openPanel: Panel? = null) {
+        run { p ->
+            val q = media?.let { p.withMedia(it) } ?: p
+            if (main) q.addClip(compId, layer, insertIndex()) else q.addLayer(compId, layer.copy(start = now))
+        }
+        multiSelect = false; selection = setOf(layer.id); panel = openPanel
+        if (main) seekFrame(comp.startOf(layer.id, project.fps))
+    }
+
+    /** Klip baru masuk setelah klip yang ada di playhead, atau di akhir. */
+    private fun insertIndex(): Int {
+        val i = comp.mainTrack.indexOfFirst { now < comp.endOf(it.id, project.fps) }
+        if (i < 0) return comp.mainTrack.size
+        val c = comp.mainTrack[i]
+        val nearStart = now - comp.startOf(c.id, project.fps) < c.duration(project.fps) / 2
+        return if (nearStart && now > 0) i else i + 1
+    }
+
+    fun addMarker() {
+        comp.markers.find { it.time == now }?.let { markerId = it.id; panel = Panel.MARKER; return }
+        val m = Marker(newId(), now, "Marker ${comp.markers.size + 1}")
+        run { it.putMarker(compId, m) }
+        clearSelection(); markerId = m.id; panel = Panel.MARKER
+    }
+}
+
+private val Panel?.needsLayer: Boolean get() = when (this) {
+    null, Panel.IMPORT, Panel.SHAPES, Panel.LAYERS, Panel.MARKER -> false
+    else -> true
+}
+
+fun Layer.supports(p: Panel): Boolean = when (p) {
+    Panel.TRANSFORM -> isVisual
+    Panel.COLOR -> type == LayerType.VIDEO || type == LayerType.IMAGE || type == LayerType.ADJUSTMENT || type == LayerType.COMPOSITION
+    Panel.MASK -> isVisual
+    Panel.CHROMA -> type == LayerType.VIDEO || type == LayerType.IMAGE
+    Panel.AUDIO -> hasSpeed
+    else -> true
+}
+
+/** Grup keyframe yang masuk akal untuk jenis layer ini. */
+fun Layer.keyGroups(): List<PropGroup> = PropGroup.entries.filter {
+    when (it) {
+        PropGroup.POSITION, PropGroup.SIZE, PropGroup.ROTATION, PropGroup.OPACITY -> isVisual
+        PropGroup.VOLUME -> supports(Panel.AUDIO)
+        PropGroup.ADJUSTMENT -> supports(Panel.COLOR)
+    }
+}

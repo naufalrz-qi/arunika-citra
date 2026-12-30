@@ -1,0 +1,292 @@
+package id.arunika.citra.render
+
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.LruCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import id.arunika.citra.core.Adjustment
+import id.arunika.citra.core.ChromaKey
+import id.arunika.citra.core.DrawItem
+import id.arunika.citra.core.Layer
+import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.Mask
+import id.arunika.citra.core.MaskShape
+import id.arunika.citra.core.Media
+import id.arunika.citra.core.Project
+import id.arunika.citra.core.Prop
+import id.arunika.citra.core.SECOND
+import id.arunika.citra.core.ShapeKind
+import id.arunika.citra.core.ShapeStyle
+import id.arunika.citra.core.TextAlign
+import id.arunika.citra.core.TextStyle
+import id.arunika.citra.core.adjustmentAt
+import id.arunika.citra.core.itemOf
+import id.arunika.citra.core.itemsAt
+import id.arunika.citra.core.valueAt
+import id.arunika.citra.ui.INDONESIA
+import kotlin.math.abs
+import kotlin.math.max
+
+/** Kotak sebuah layer di kanvas, dalam piksel. */
+data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rotation: Float) {
+    fun contains(p: Offset, slop: Float = 0f): Boolean {
+        val a = Math.toRadians(-rotation.toDouble())
+        val dx = p.x - cx
+        val dy = p.y - cy
+        val x = dx * Math.cos(a) - dy * Math.sin(a)
+        val y = dx * Math.sin(a) + dy * Math.cos(a)
+        return abs(x) <= w / 2 + slop && abs(y) <= h / 2 + slop
+    }
+}
+
+class Renderer(private val assets: Assets) {
+    private data class TextKey(val style: TextStyle, val width: Int, val px: Float)
+    private val layouts = LruCache<TextKey, StaticLayout>(64)
+
+    private fun layout(style: TextStyle, width: Float, px: Float): StaticLayout {
+        val key = TextKey(style, width.toInt().coerceAtLeast(1), px)
+        layouts.get(key)?.let { return it }
+        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = assets.typeface(style.font); textSize = px.coerceAtLeast(1f)
+        }
+        val align = when (style.align) {
+            TextAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
+            TextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+            TextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        return StaticLayout.Builder.obtain(style.text, 0, style.text.length, paint, key.width)
+            .setAlignment(align).setIncludePad(false).build().also { layouts.put(key, it) }
+    }
+
+    fun box(item: DrawItem, canvas: Size): Box {
+        val l = item.layer
+        fun v(p: Prop) = l.valueAt(p, item.local)
+        val scale = v(Prop.SCALE)
+        val w = v(Prop.WIDTH) * canvas.width * scale
+        val h = l.text?.let { layout(it, w, it.size * canvas.height * scale).height.toFloat() } ?: (v(Prop.HEIGHT) * canvas.height * scale)
+        return Box((v(Prop.X) + item.slide) * canvas.width, v(Prop.Y) * canvas.height, w, h, v(Prop.ROTATION))
+    }
+
+    /** Menggambar satu frame composition memenuhi [canvas]. */
+    fun DrawScope.drawFrame(p: Project, compId: String, t: Long, canvas: Size = size) =
+        drawItems(p, compId, p.itemsAt(compId, t), t, canvas)
+
+    private fun DrawScope.drawItems(p: Project, compId: String, items: List<DrawItem>, t: Long, canvas: Size) {
+        val k = items.indexOfLast { it.layer.type == LayerType.ADJUSTMENT }
+        if (k < 0) return items.forEach { drawItem(p, compId, it, t, canvas) }
+        // Adjustment layer mengubah semua yang ada di bawahnya, jadi yang di bawah digambar ke satu lembar dulu.
+        val below = items.take(k)
+        val adj = items[k]
+        val alpha = adj.layer.valueAt(Prop.OPACITY, adj.local)
+        val filter = colorFilter(adj.layer.adjustmentAt(adj.local))
+        val all = Rect(Offset.Zero, canvas)
+        if (alpha >= 1f && adj.layer.mask == null) {
+            sheet(all, filter = filter) { drawItems(p, compId, below, t, canvas) }
+        } else {
+            drawItems(p, compId, below, t, canvas)
+            sheet(all, alpha = alpha) {
+                sheet(all, filter = filter) { drawItems(p, compId, below, t, canvas) }
+                adj.layer.mask?.let { m ->
+                    if (m.shape == MaskShape.LAYER) cutWithLayer(p, compId, m, t, canvas)
+                    else transformed(box(adj, canvas)) { b -> cutWithShape(m, b) }
+                }
+            }
+        }
+        items.drop(k + 1).forEach { drawItem(p, compId, it, t, canvas) }
+    }
+
+    private fun DrawScope.drawItem(p: Project, compId: String, item: DrawItem, t: Long, canvas: Size, asMask: Boolean = false) {
+        val l = item.layer
+        val mask = if (asMask) null else l.mask
+        if (mask?.shape == MaskShape.LAYER) {
+            // Mask dari layer lain dipasang di ruang kanvas, jadi posisinya mengikuti layer sumber, bukan layer ini.
+            sheet(Rect(Offset.Zero, canvas)) {
+                drawBody(p, item, null, canvas)
+                cutWithLayer(p, compId, mask, t, canvas)
+            }
+        } else drawBody(p, item, mask, canvas)
+    }
+
+    /** Urutan tetap: chroma key, adjustment, mask, posisi dan rotasi, opacity. */
+    private fun DrawScope.drawBody(p: Project, item: DrawItem, mask: Mask?, canvas: Size) {
+        val l = item.layer
+        val alpha = l.valueAt(Prop.OPACITY, item.local) * item.alpha
+        if (alpha <= 0f) return
+        val adjustment = l.adjustmentAt(item.local)
+        transformed(box(item, canvas)) { b ->
+            val bounds = b.inflate((l.shape?.strokeWidth ?: 0f) * canvas.width + (l.text?.strokeWidth ?: 0f) * canvas.height)
+            val plain = alpha >= 1f && adjustment.isNeutral && mask == null
+            val body: DrawScope.() -> Unit = {
+                content(p, item, b, canvas)
+                mask?.let { cutWithShape(it, b) }
+            }
+            if (plain) body() else sheet(bounds, alpha, if (adjustment.isNeutral) null else colorFilter(adjustment), body = body)
+            if (item.black > 0f) drawRect(Color.Black, b.topLeft, b.size, alpha = item.black.coerceIn(0f, 1f))
+        }
+    }
+
+    private inline fun DrawScope.transformed(b: Box, crossinline draw: DrawScope.(Rect) -> Unit) = withTransform({
+        translate(b.cx, b.cy); rotate(b.rotation, Offset.Zero)
+    }) { draw(Rect(-b.w / 2, -b.h / 2, b.w / 2, b.h / 2)) }
+
+    private inline fun DrawScope.sheet(bounds: Rect, alpha: Float = 1f, filter: ColorFilter? = null, blend: BlendMode = BlendMode.SrcOver, body: DrawScope.() -> Unit) {
+        val canvas = drawContext.canvas
+        canvas.saveLayer(bounds, Paint().apply { this.alpha = alpha.coerceIn(0f, 1f); colorFilter = filter; blendMode = blend })
+        body()
+        canvas.restore()
+    }
+
+    private fun DrawScope.cutWithLayer(p: Project, compId: String, mask: Mask, t: Long, canvas: Size) =
+        sheet(Rect(Offset.Zero, canvas), blend = if (mask.inverted) BlendMode.DstOut else BlendMode.DstIn) {
+            mask.sourceLayerId?.let { p.itemOf(compId, it, t) }?.let { drawItem(p, compId, it, t, canvas, asMask = true) }
+        }
+
+    private fun DrawScope.cutWithShape(m: Mask, b: Rect) = sheet(b.inflate(4f), blend = if (m.inverted) BlendMode.DstOut else BlendMode.DstIn) {
+        val r = Rect(Offset(b.left + (m.x - m.width / 2) * b.width, b.top + (m.y - m.height / 2) * b.height), Size(m.width * b.width, m.height * b.height))
+        withTransform({ rotate(m.rotation, r.center) }) {
+            val path = Path().apply {
+                when (m.shape) {
+                    MaskShape.ELLIPSE -> addOval(r)
+                    // Garis pembagi menampilkan sisi atasnya, jadi dibuat jauh lebih besar dari layer.
+                    MaskShape.SPLIT -> max(b.width, b.height).let { far -> addRect(Rect(r.center.x - far * 3, r.center.y - far * 6, r.center.x + far * 3, r.center.y)) }
+                    else -> addRect(r)
+                }
+            }
+            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                val blur = m.feather * minOf(b.width, b.height) * 0.25f
+                if (blur > 0.5f) maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+            }
+            drawContext.canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+        }
+    }
+
+    private fun DrawScope.content(p: Project, item: DrawItem, b: Rect, canvas: Size) {
+        val l = item.layer
+        when (l.type) {
+            LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), l, item.source, b.size) }
+            LayerType.TEXT -> l.text?.let { text(it, b, canvas, l.valueAt(Prop.SCALE, item.local)) }
+            LayerType.SHAPE, LayerType.LINE -> l.shape?.let { shape(it, b, canvas) }
+            LayerType.COMPOSITION -> translate(b.left, b.top) {
+                scale(b.width / canvas.width, b.height / canvas.height, Offset.Zero) {
+                    clipRect(0f, 0f, canvas.width, canvas.height) { drawFrame(p, l.compositionId!!, item.source, canvas) }
+                }
+            }
+            LayerType.ADJUSTMENT, LayerType.AUDIO -> Unit
+        }
+    }
+
+    fun DrawScope.media(m: Media?, l: Layer?, source: Long, area: Size) = clipRect(0f, 0f, area.width, area.height) {
+        val bitmap = m?.let { assets.bitmaps[it.id] }
+        when {
+            m == null || m.missing -> missing(m?.name ?: "", area)
+            bitmap != null -> drawImage(bitmap, dstOffset = IntOffset.Zero, dstSize = IntSize(area.width.toInt() + 1, area.height.toInt() + 1))
+            else -> {
+                val t = source.toFloat() / SECOND
+                drawScene(m.uri, area.width, area.height, t, greenAlpha(m, l?.chromaKey))
+                if (l?.type == LayerType.VIDEO) sourceClock(t, area)
+            }
+        }
+    }
+
+    /** Chroma key asli butuh mesin video. Di sini hanya latar klip "Layar hijau" yang memudar. */
+    private fun greenAlpha(m: Media, key: ChromaKey?): Float =
+        if (key == null || m.uri != "contoh:hijau") 1f else (1f - (key.tolerance - 0.1f) / (0.05f + key.softness)).coerceIn(0f, 1f)
+
+    private fun DrawScope.sourceClock(t: Float, area: Size) {
+        val px = minOf(area.width, area.height) * 0.045f
+        if (px < 7f) return
+        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textSize = px; color = android.graphics.Color.WHITE; typeface = assets.typeface("ramping"); textAlign = AndroidPaint.Align.CENTER
+            setShadowLayer(px * 0.15f, 0f, 0f, android.graphics.Color.BLACK)
+        }
+        drawContext.canvas.nativeCanvas.drawText(String.format(INDONESIA, "Detik sumber %.1f", t), area.width / 2, area.height - px * 0.8f, paint)
+    }
+
+    private fun DrawScope.missing(name: String, area: Size) {
+        drawRect(Color(0xFF3A2A2A), size = area)
+        val step = minOf(area.width, area.height) * 0.12f
+        var x = -area.height
+        while (x < area.width) {
+            drawLine(Color(0xFF553636), Offset(x, area.height), Offset(x + area.height, 0f), step * 0.3f); x += step
+        }
+        val px = minOf(area.width, area.height) * 0.06f
+        if (px < 7f) return
+        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { textSize = px; color = 0xFFFFB4AB.toInt(); textAlign = AndroidPaint.Align.CENTER }
+        drawContext.canvas.nativeCanvas.drawText("File hilang", area.width / 2, area.height / 2, paint)
+        drawContext.canvas.nativeCanvas.drawText(name, area.width / 2, area.height / 2 + px * 1.4f, paint)
+    }
+
+    private fun DrawScope.text(s: TextStyle, b: Rect, canvas: Size, scale: Float) {
+        val layout = layout(s, b.width, s.size * canvas.height * scale)
+        val native = drawContext.canvas.nativeCanvas
+        native.save()
+        native.translate(b.left, b.top)
+        val paint = layout.paint
+        if (s.strokeWidth > 0f) {
+            paint.style = AndroidPaint.Style.STROKE; paint.strokeJoin = AndroidPaint.Join.ROUND
+            paint.strokeWidth = s.strokeWidth * canvas.height * scale * 2; paint.color = s.strokeColor.toInt()
+            layout.draw(native)
+        }
+        paint.style = AndroidPaint.Style.FILL; paint.color = s.color.toInt()
+        layout.draw(native)
+        native.restore()
+    }
+
+    private fun DrawScope.shape(s: ShapeStyle, b: Rect, canvas: Size) {
+        val width = s.strokeWidth * canvas.width
+        if (s.kind == ShapeKind.LINE) {
+            drawLine(Color(s.strokeColor), Offset(b.left, 0f), Offset(b.right, 0f), width.coerceAtLeast(1f), StrokeCap.Round)
+            return
+        }
+        val path = Path().apply {
+            when (s.kind) {
+                ShapeKind.ELLIPSE -> addOval(b)
+                ShapeKind.TRIANGLE -> { moveTo(b.center.x, b.top); lineTo(b.right, b.bottom); lineTo(b.left, b.bottom); close() }
+                else -> addRect(b)
+            }
+        }
+        s.fill?.let { drawPath(path, Color(it)) }
+        if (width > 0f) drawPath(path, Color(s.strokeColor), style = Stroke(width, join = StrokeJoin.Round))
+    }
+}
+
+/** Setiap nilai berkisar -100 sampai 100, dan 0 berarti tidak berubah. */
+fun colorFilter(a: Adjustment): ColorFilter {
+    val s = 1 + a.saturation / 100f
+    val r = 0.213f * (1 - s); val g = 0.715f * (1 - s); val b = 0.072f * (1 - s)
+    val c = 1 + a.contrast / 100f
+    val offset = 127.5f * (1 - c) + a.brightness * 1.275f
+    val warm = c * (1 + a.temperature * 0.003f)
+    val cool = c * (1 - a.temperature * 0.003f)
+    return ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        (r + s) * warm, g * warm, b * warm, 0f, offset,
+        r * c, (g + s) * c, b * c, 0f, offset,
+        r * cool, g * cool, (b + s) * cool, 0f, offset,
+        0f, 0f, 0f, 1f, 0f,
+    )))
+}

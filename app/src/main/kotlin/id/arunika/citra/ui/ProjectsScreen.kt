@@ -1,0 +1,210 @@
+package id.arunika.citra.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import id.arunika.citra.AppModel
+import id.arunika.citra.Screen
+import id.arunika.citra.core.FPS_CHOICES
+import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.Project
+import id.arunika.citra.core.floorToFrame
+import id.arunika.citra.newProject
+import id.arunika.citra.render.Renderer
+
+val RATIOS = listOf("9:16" to (1080 to 1920), "16:9" to (1920 to 1080), "1:1" to (1080 to 1080), "4:5" to (1080 to 1350))
+
+fun ratioLabel(p: Project): String = RATIOS.find { it.second == p.width to p.height }?.first ?: "${p.width} × ${p.height}"
+
+@Composable
+fun ProjectsScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Arunika Citra", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+        IconAction(Icons.Gear, "Pengaturan") { app.go(Screen.SETTINGS) }
+    }
+    if (app.projects.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp), Arrangement.Center) {
+        Text("Belum ada proyek", style = MaterialTheme.typography.titleLarge)
+        Text("Buat proyek baru, lalu masukkan video atau gambar pertamamu.", Modifier.padding(top = 6.dp), color = Citra.Dim)
+    } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+        items(app.projects, key = { it.id }) { ProjectRow(app, it, Modifier.animateItem()) }
+    }
+    Button({ app.go(Screen.CREATE) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp), shape = RoundedCornerShape(8.dp)) {
+        Icon(Icons.Plus, null, Modifier.size(22.dp)); Text("Proyek baru", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
+    Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka ${p.name}") { app.open(p) }.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(76.dp), Alignment.Center) { Thumbnail(app.renderer, p) }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${clock(p.duration)} dengan ${p.fps} fps, ${ratioLabel(p)}", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+                val missing = p.missingMedia().size
+                if (missing > 0) Text("$missing file hilang", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
+                else Text(ago(p.updatedAt), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+            }
+            Box {
+                IconAction(Icons.More, "Menu ${p.name}") { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = Citra.Raised) {
+                    DropdownMenuItem({ Text("Ganti nama") }, { menu = false; dialog = "rename" })
+                    DropdownMenuItem({ Text("Duplikat") }, { menu = false; app.duplicate(p) })
+                    DropdownMenuItem({ Text("Hapus", color = Citra.Alert) }, { menu = false; dialog = "delete" })
+                }
+            }
+        }
+        TimelineMap(p, Modifier.padding(top = 12.dp, end = 12.dp))
+    }
+    when (dialog) {
+        "rename" -> AskDialog("Ganti nama proyek", p.name, "Simpan", onDismiss = { dialog = "" }) { app.rename(p, it); dialog = "" }
+        "delete" -> AlertDialog(
+            { dialog = "" }, containerColor = Citra.Raised,
+            title = { Text("Hapus “${p.name}”?", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("Proyek ini tidak bisa dikembalikan. Video dan gambar aslinya tetap ada di HP.") },
+            confirmButton = { TextButton({ dialog = ""; app.delete(p) }) { Text("Hapus proyek", color = Citra.Alert) } },
+            dismissButton = { TextButton({ dialog = "" }) { Text("Batal") } },
+        )
+    }
+}
+
+@Composable
+fun Thumbnail(renderer: Renderer, p: Project, modifier: Modifier = Modifier) = Canvas(
+    modifier.aspectRatio(p.width.toFloat() / p.height, matchHeightConstraintsFirst = p.height > p.width).clip(RoundedCornerShape(4.dp)).background(Citra.Surround).clipToBounds(),
+) { with(renderer) { drawFrame(p, p.rootCompositionId, floorToFrame(p.duration * 22 / 100, p.fps)) } }
+
+/** Potongan timeline yang sebenarnya, jadi isi proyek dikenali dari susunannya. */
+@Composable
+fun TimelineMap(p: Project, modifier: Modifier = Modifier) {
+    val c = p.root
+    val total = p.duration
+    val rows = c.layers.filter { it.type != LayerType.AUDIO }.asReversed().take(4)
+    val audio = c.layers.filter { it.type == LayerType.AUDIO }.take(1)
+    if (total == 0L) { Text("Timeline masih kosong", modifier, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim); return }
+    Canvas(modifier.fillMaxWidth().height((rows.size * 6 + audio.size * 6 + (if (c.mainTrack.isEmpty()) 0 else 14)).dp).clearAndSetSemantics {}) {
+        val gap = 1.5.dp.toPx()
+        var y = 0f
+        fun bar(id: String, type: LayerType, h: Float) {
+            val x0 = c.startOf(id, p.fps).toFloat() / total * size.width
+            val x1 = minOf(c.endOf(id, p.fps), total).toFloat() / total * size.width
+            drawRoundRect(Citra.of(type), Offset(x0, y), Size((x1 - x0 - gap).coerceAtLeast(gap), h), CornerRadius(1.dp.toPx()))
+        }
+        for (l in rows) { bar(l.id, l.type, 4.dp.toPx()); y += 6.dp.toPx() }
+        for (l in c.mainTrack) bar(l.id, l.type, 12.dp.toPx())
+        if (c.mainTrack.isNotEmpty()) y += 14.dp.toPx()
+        for (l in audio) bar(l.id, l.type, 4.dp.toPx())
+    }
+}
+
+@Composable
+fun ScreenBar(title: String, onBack: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    IconAction(Icons.Back, "Kembali", onClick = onBack)
+    Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+fun CreateScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) {
+    var name by remember { mutableStateOf("Proyek ${app.projects.size + 1}") }
+    var ratio by remember { mutableIntStateOf(0) }
+    var w by remember { mutableStateOf("1080") }
+    var h by remember { mutableStateOf("1920") }
+    var fps by remember { mutableIntStateOf(30) }
+    val custom = ratio == RATIOS.size
+    // Encoder video butuh ukuran genap.
+    fun side(s: String) = s.toIntOrNull()?.takeIf { it in 128..3840 && it % 2 == 0 }
+    val size = if (custom) side(w)?.let { a -> side(h)?.let { b -> a to b } } else RATIOS[ratio].second
+
+    ScreenBar("Proyek baru") { app.back() }
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nama proyek") }, singleLine = true)
+        Text("Rasio", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((i, r) in RATIOS.withIndex()) RatioCard(r.first, r.second.first, r.second.second, ratio == i, Modifier.weight(1f)) { ratio = i }
+            RatioCard("Bebas", side(w) ?: 1080, side(h) ?: 1920, custom, Modifier.weight(1f)) { ratio = RATIOS.size }
+        }
+        if (custom) {
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val number = KeyboardOptions(keyboardType = KeyboardType.Number)
+                OutlinedTextField(w, { w = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Lebar (px)") }, singleLine = true, keyboardOptions = number, isError = side(w) == null)
+                OutlinedTextField(h, { h = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Tinggi (px)") }, singleLine = true, keyboardOptions = number, isError = side(h) == null)
+            }
+            Text("Angka genap dari 128 sampai 3840.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (size == null) Citra.Alert else Citra.Dim)
+        }
+        Text("Gambar per detik (fps)", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (f in FPS_CHOICES) Choice("$f", fps == f, Modifier.weight(1f)) { fps = f } }
+        Text(
+            when (fps) { 24 -> "Terasa seperti film."; 25 -> "Cocok dengan kamera PAL dan siaran TV."; 30 -> "Pas untuk Reels, TikTok, dan rekaman HP."; else -> "Gerakan paling halus, tetapi lebih berat diputar." },
+            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim,
+        )
+        Gap(16)
+    }
+    HorizontalDivider(color = Citra.Raised)
+    Button(
+        { size?.let { (a, b) -> app.create(newProject(name.trim(), a, b, fps)) } }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
+        enabled = name.isNotBlank() && size != null, shape = RoundedCornerShape(8.dp),
+    ) { Text("Buat proyek", style = MaterialTheme.typography.titleMedium) }
+}
+
+@Composable
+private fun RatioCard(label: String, w: Int, h: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(8.dp)).background(if (selected) Citra.Bright else Citra.Raised).clickable(role = Role.RadioButton, onClick = onClick).padding(vertical = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    val color = if (selected) Citra.OnColor else Citra.Dim
+    Box(Modifier.size(44.dp), Alignment.Center) {
+        val k = 38f / maxOf(w, h)
+        Box(Modifier.width((w * k).coerceAtLeast(6f).dp).height((h * k).coerceAtLeast(6f).dp).background(color, RoundedCornerShape(2.dp)))
+    }
+    Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, color = if (selected) Citra.OnColor else Citra.Bright)
+}

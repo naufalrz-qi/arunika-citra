@@ -1,13 +1,47 @@
 package id.arunika.citra
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import id.arunika.citra.editor.EditorScreen
+import id.arunika.citra.ui.Citra
+import id.arunika.citra.ui.CitraTheme
+import id.arunika.citra.ui.CreateScreen
+import id.arunika.citra.ui.ExportScreen
+import id.arunika.citra.ui.ProjectsScreen
+import id.arunika.citra.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
+    val app: AppModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("Arunika Citra") }
+        CrashLog.install(this)
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        setContent {
+            CitraTheme {
+                Surface(Modifier.fillMaxSize(), color = Citra.Base) {
+                    Surface(Modifier.safeDrawingPadding(), color = Citra.Base) {
+                        BackHandler(app.stack.size > 1) { app.back() }
+                        when (app.screen) {
+                            Screen.PROJECTS -> ProjectsScreen(app)
+                            Screen.CREATE -> CreateScreen(app)
+                            Screen.EDITOR -> EditorScreen(app, app.editor!!)
+                            Screen.EXPORT -> ExportScreen(app)
+                            Screen.SETTINGS -> SettingsScreen(app)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

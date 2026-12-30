@@ -1,0 +1,134 @@
+package id.arunika.citra.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import id.arunika.citra.EditorState
+import id.arunika.citra.Panel
+import id.arunika.citra.core.DrawItem
+import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.Prop
+import id.arunika.citra.core.SMOOTH_VIDEO_LIMIT
+import id.arunika.citra.core.itemOf
+import id.arunika.citra.core.itemsAt
+import id.arunika.citra.core.setValue
+import id.arunika.citra.core.valueAt
+import id.arunika.citra.render.Renderer
+import id.arunika.citra.ui.Citra
+import kotlin.math.abs
+
+private const val GUIDE = 0.012f
+
+/**
+ * Gambar pada posisi playhead. Layer yang dipilih bisa digeser, dicubit, dan diputar langsung.
+ * Ketukan memilih layer teratas di bawah jari.
+ */
+@Composable
+fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifier) = Box(modifier.background(Citra.Surround), Alignment.Center) {
+    val p = s.project
+    var guideX by remember { mutableStateOf(false) }
+    var guideY by remember { mutableStateOf(false) }
+    val ratio = p.width.toFloat() / p.height
+    Canvas(
+        Modifier.padding(8.dp).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1.2f).background(Color.Black).clipToBounds()
+            .semantics { contentDescription = "Preview" }
+            .pointerInput(s) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val canvas = size.toSize()
+                    val id = s.selected?.takeIf { it.isVisual && s.playheadOnSelected && it.type != LayerType.ADJUSTMENT }?.id
+                    val from = id?.let { s.comp.find(it) }
+                    val local = s.local
+                    var pan = Offset.Zero
+                    var zoom = 1f
+                    var turn = 0f
+                    var moved = false
+                    do {
+                        val e = awaitPointerEvent()
+                        pan += e.calculatePan(); zoom *= e.calculateZoom(); turn += e.calculateRotation()
+                        if (!moved && (pan.getDistance() > viewConfiguration.touchSlop || abs(zoom - 1) > 0.04f || abs(turn) > 4f)) moved = true
+                        if (moved && from != null) {
+                            fun start(prop: Prop) = from.valueAt(prop, local)
+                            var x = start(Prop.X) + pan.x / canvas.width
+                            var y = start(Prop.Y) + pan.y / canvas.height
+                            guideX = abs(x - 0.5f) < GUIDE; guideY = abs(y - 0.5f) < GUIDE
+                            if (guideX) x = 0.5f
+                            if (guideY) y = 0.5f
+                            var angle = start(Prop.ROTATION) + turn
+                            val near = Math.round(angle / 90f) * 90f
+                            if (abs(angle - near) < 3f) angle = near
+                            s.liveSelected {
+                                var l = it
+                                if (pan != Offset.Zero) l = l.setValue(Prop.X, local, x).setValue(Prop.Y, local, y)
+                                if (zoom != 1f) l = l.setValue(Prop.SCALE, local, start(Prop.SCALE) * zoom)
+                                if (turn != 0f) l = l.setValue(Prop.ROTATION, local, angle)
+                                l
+                            }
+                        }
+                        if (moved) e.changes.forEach { if (it.positionChanged()) it.consume() }
+                    } while (e.changes.any { it.pressed })
+                    guideX = false; guideY = false
+                    if (moved) s.done() else {
+                        val hit = s.project.itemsAt(s.compId, s.now).lastOrNull {
+                            it.layer.type != LayerType.ADJUSTMENT && renderer.box(it, canvas).contains(down.position, 8.dp.toPx())
+                        }
+                        if (hit != null) s.select(hit.layer.id) else if (!s.multiSelect) s.clearSelection()
+                    }
+                }
+            },
+    ) {
+        with(renderer) { drawFrame(s.project, s.compId, s.now) }
+        if (!s.playing) for (id in s.selection) {
+            val item: DrawItem = s.project.itemOf(s.compId, id, s.now) ?: continue
+            if (!item.layer.isVisual || item.layer.type == LayerType.ADJUSTMENT) continue
+            val b = renderer.box(item, size)
+            withTransform({ translate(b.cx, b.cy); rotate(b.rotation, Offset.Zero) }) {
+                val pad = 2.dp.toPx()
+                val at = Offset(-b.w / 2 - pad, -b.h / 2 - pad)
+                val area = Size(b.w + pad * 2, b.h + pad * 2)
+                drawRect(Color.Black.copy(alpha = 0.5f), at, area, style = Stroke(3.5.dp.toPx()))
+                drawRect(Citra.Bright, at, area, style = Stroke(1.5.dp.toPx()))
+            }
+        }
+        val line = 1.dp.toPx()
+        if (guideX) drawLine(Citra.Sun, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), line)
+        if (guideY) drawLine(Citra.Sun, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), line)
+    }
+    val chip = Modifier.background(Citra.Base.copy(alpha = 0.88f), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
+    if (s.videosNow > SMOOTH_VIDEO_LIMIT) Text(
+        "${s.videosNow} video bersamaan, preview bisa tersendat", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium, color = Citra.Alert,
+    )
+    if (s.panel == Panel.CHROMA) Text("Simulasi, hanya untuk klip Layar hijau", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium)
+    if (s.duration == 0L) Text("Ketuk Impor untuk\nmenambah klip pertama", textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+}
