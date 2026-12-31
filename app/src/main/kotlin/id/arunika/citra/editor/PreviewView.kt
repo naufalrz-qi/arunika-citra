@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import id.arunika.citra.EditorState
-import id.arunika.citra.Panel
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.Prop
@@ -132,6 +131,5 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
     if (s.videosNow > SMOOTH_VIDEO_LIMIT) Text(
         "${s.videosNow} videos at once, preview may stutter", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium, color = Citra.Alert,
     )
-    if (s.panel == Panel.CHROMA) Text("Simulated, Green screen clip only", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium)
     if (s.duration == 0L) Text("Tap Import to add\nyour first clip", textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
 }
