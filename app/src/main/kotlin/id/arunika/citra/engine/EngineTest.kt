@@ -38,6 +38,8 @@ const val PREVIEW_WIDTH = 540
 const val PREVIEW_HEIGHT = 960
 /** Banyaknya loncatan playhead yang diukur. */
 private const val JUMPS = 40
+/** Banyaknya frame yang dibandingkan antara preview dan hasil export, tersebar rata. */
+private const val COMPARED = 5
 
 /**
  * Tahap 0 di PRD: membuat video uji, memutarnya, meng-export-nya, lalu memeriksa hasilnya, semuanya di HP ini.
@@ -117,6 +119,7 @@ class EngineTest(context: Context) {
                 canSave = result.length() > 0
                 step("Check test video") { inspect(clip, 10 * TEST_FPS, handler) }
                 step("Check export") { inspect(result, TEST_FRAMES, handler) }
+                step("Compare preview with export") { compare(handler) }
             }
         } catch (e: Stopped) {
             lines += "Stopped before it finished."
@@ -195,7 +198,7 @@ class EngineTest(context: Context) {
 
     private fun preview(gl: Gl, surface: Surface, p: Project, total: Int, handler: Handler, memory: MemoryWatch?): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
         val window = gl.window(surface)
-        val strip = Strip(video = false)
+        val strip = Reader(video = false)
         try {
             gl.use(window)
             // Frame pertama selalu lambat karena shader dan teks baru disiapkan. Pemutar sungguhan melakukannya sebelum tombol putar ditekan.
@@ -242,7 +245,7 @@ class EngineTest(context: Context) {
     /** Playhead meloncat ke tempat acak, seperti jari yang digeser lalu berhenti. */
     private fun scrub(gl: Gl, handler: Handler): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
         val p = cutScene(clip.path)
-        val strip = Strip(video = false)
+        val strip = Reader(video = false)
         val random = Random(1)
         try {
             videos.need(p, 0); c.draw(p, "root", 0, videos); gl.finish()
@@ -264,24 +267,50 @@ class EngineTest(context: Context) {
         } finally { strip.release() }
     }
 
-    /** Membaca baris kotak nomor frame dari sebuah texture. */
-    private class Strip(video: Boolean) {
+    /** Frame yang sama dari preview, yang memakai proxy, dan dari file hasil export. */
+    private fun compare(handler: Handler): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
+        val p = testScene(clip.path)
+        // OpenGL membaca dari baris terbawah, jadi gambarnya dibalik.
+        val preview = Reader(video = false, PREVIEW_WIDTH, PREVIEW_HEIGHT, FLIP)
+        val exported = Reader(video = true, PREVIEW_WIDTH, PREVIEW_HEIGHT, FLIP)
+        val file = VideoSource(app, result.path, handler)
+        try {
+            (0 until COMPARED).map { i ->
+                tick(i * 15, COMPARED * 15)
+                val n = (2 * i + 1L) * TEST_FRAMES / (2 * COMPARED) + 7
+                videos.moved(n); videos.need(p, n); c.draw(p, "root", n * p.frame, videos)
+                val ready = file.latch((2 * n + 1) * 1_000_000 / (2 * TEST_FPS), 5_000_000_000L)
+                file.error?.let { throw it }
+                check(ready) { "${file.name} gave no picture for frame $n" }
+                val d = difference(preview.read(c.texture, FLIP), exported.read(file.texture, file.matrix), PREVIEW_WIDTH)
+                verdict(
+                    d.same, "Frame $n differs by ${number(d.mean)} of 255 on average (max ${Difference.MAX_MEAN}), worst spot ${number(d.worst)} (max ${Difference.MAX_WORST}) " +
+                        "at ${d.x}% across, ${d.y}% down. Shift R ${number(d.shift[0])}, G ${number(d.shift[1])}, B ${number(d.shift[2])}",
+                )
+            }
+        } finally { file.release(); file.join(); preview.release(); exported.release() }
+    }
+
+    /** Membaca piksel sebuah texture sebagai gambar [width] x [height]. Tanpa ukuran, yang dibaca baris kotak nomor frame. */
+    private class Reader(
+        video: Boolean, private val width: Int = STRIP_CELLS, private val height: Int = 1,
+        private val crop: FloatArray = floatArrayOf(STRIP[2], 0f, 0f, 0f, 0f, STRIP[3], 0f, 0f, 0f, 0f, 1f, 0f, STRIP[0], STRIP[1], 0f, 1f),
+    ) {
         private val target = if (video) VIDEO_TEXTURE else GLES30.GL_TEXTURE_2D
         private val reader = Program(VERTEX, layerShader(video))
-        private val page = Page(STRIP_CELLS, 1)
-        private val cells = ByteArray(STRIP_CELLS * 4)
+        private val page = Page(width, height)
+        private val cells = ByteArray(width * height * 4)
         private val buffer = ByteBuffer.allocateDirect(cells.size)
-        private val crop = floatArrayOf(STRIP[2], 0f, 0f, 0f, 0f, STRIP[3], 0f, 0f, 0f, 0f, 1f, 0f, STRIP[0], STRIP[1], 0f, 1f)
         private val matrix = FloatArray(16)
 
         fun read(texture: Int, placed: FloatArray): ByteArray {
             page.bind(); GLES30.glDisable(GLES30.GL_BLEND)
             android.opengl.Matrix.multiplyMM(matrix, 0, placed, 0, crop, 0)
-            reader.whole(STRIP_CELLS, 1, matrix)
+            reader.whole(width, height, matrix)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(target, texture)
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
             buffer.clear()
-            GLES30.glReadPixels(0, 0, STRIP_CELLS, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
+            GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
             buffer.get(cells)
             return cells
         }
@@ -291,7 +320,7 @@ class EngineTest(context: Context) {
 
     /** Membaca ulang [frames] frame pertama sebuah file: nomor framenya, lalu jarak setiap kilat ke bunyinya. */
     private fun inspect(file: File, frames: Int, handler: Handler): List<String> {
-        val strip = Strip(video = true)
+        val strip = Reader(video = true)
         val video = VideoSource(app, file.path, handler)
         val flashes = ArrayList<Long>()
         var wrong = 0

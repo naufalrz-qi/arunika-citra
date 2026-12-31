@@ -20,7 +20,7 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Export** dari file asli ke 1080p 60 fps, 1080p 30 fps, 720p, seukuran kanvas, atau suara saja (M4A). Hasilnya ada di `Movies/Arunika Citra` atau `Music/Arunika Citra`. Tetap jalan saat aplikasi diminimalkan atau layar mati, dan bisa dibatalkan dari notifikasi
 - **Simpan otomatis**: proyek tersimpan paling lambat 1 detik setelah diedit. Versi sebelumnya disimpan sebagai cadangan, dan dipakai kalau file utamanya rusak
 - **Catatan kejadian** di Settings: waktu buka, simpan, export, dan error. Hanya keluar dari HP kalau dibagikan sendiri
-- **Engine test** di Settings: mesin video yang sama dengan editor (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, menggeser playhead, lalu memeriksa hasilnya sendiri
+- **Engine test** di Settings: mesin video yang sama dengan editor (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, menggeser playhead, lalu memeriksa hasilnya sendiri, termasuk membandingkan gambar preview dengan hasil export
 
 ## Izin
 

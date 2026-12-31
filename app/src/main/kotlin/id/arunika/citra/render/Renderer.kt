@@ -87,7 +87,8 @@ class Renderer(val assets: Assets) {
         val font = assets.typeface(style.font)
         val key = TextKey(style, width.toInt().coerceAtLeast(1), px, font)
         layouts.get(key)?.let { return it }
-        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG).apply {
+        // Tanpa LINEAR, lebar huruf dibulatkan menurut ukurannya, jadi baris di preview bisa patah di kata yang berbeda dari hasil export.
+        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG or AndroidPaint.LINEAR_TEXT_FLAG).apply {
             val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
             // Font yang tidak punya versi tebal atau miring ditebalkan dan dimiringkan oleh Android.
             typeface = Typeface.create(font, face); isUnderlineText = style.underline
