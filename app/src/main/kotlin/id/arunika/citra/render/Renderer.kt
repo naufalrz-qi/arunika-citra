@@ -74,7 +74,7 @@ data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rot
 
 private const val MAX_SHIFT_PIXELS = 600_000f
 
-class Renderer(private val assets: Assets) {
+class Renderer(val assets: Assets) {
     private data class TextKey(val style: TextStyle, val width: Int, val px: Float, val font: Typeface)
     private val layouts = LruCache<TextKey, StaticLayout>(64)
     private val shifters = LruCache<Adjustment, ColorShifter>(4)
@@ -264,6 +264,16 @@ class Renderer(private val assets: Assets) {
             // Gambarnya masih dibaca dari file.
             else -> drawRect(Color(0xFF5A5A5A), size = area)
         }
+    }
+
+    /** Gambar kecil dari sekitar waktu sumber [at]. Selama belum jadi, yang dipakai gambar utama videonya. */
+    fun DrawScope.still(m: Media, at: Long, area: Size) {
+        val strip = assets.strips[m.uri] ?: return media(m, area)
+        val n = stripFrames(m.duration)
+        val i = (at * n / m.duration.coerceAtLeast(1)).toInt().coerceIn(0, n - 1)
+        val cell = IntSize(strip.width / STRIP_COLUMNS, strip.height / ((n + STRIP_COLUMNS - 1) / STRIP_COLUMNS))
+        // Lebihnya satu piksel tertutup gambar berikutnya, jadi tidak ada garis di sambungannya.
+        drawImage(strip, IntOffset(i % STRIP_COLUMNS * cell.width, i / STRIP_COLUMNS * cell.height), cell, IntOffset.Zero, IntSize(area.width.toInt() + 1, area.height.toInt() + 1))
     }
 
     private fun DrawScope.missing(name: String, area: Size) {

@@ -1,12 +1,8 @@
 package id.arunika.citra
 
-import android.content.ContentProvider
-import android.content.ContentValues
 import android.content.Intent
-import android.database.Cursor
 import android.net.Uri
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -108,17 +104,6 @@ class StorageTest : Shots() {
         until("tidak ada lagi yang membaca fotonya") { photo.delete() }; val lost = reopened(); lost.open(lost.projects.first { it.id == id }); until("ditandai hilang") { lost.editor!!.project.missingMedia().isNotEmpty() }
         assertTrue(lost.editor!!.project.missingMedia().single().name.endsWith("foto.png")); assertFalse("Bukan langkah undo", lost.editor!!.history.canUndo)
         assertTrue("Font aslinya tidak dipakai lagi", file.exists() && lost.assets.typeface(added.id) != android.graphics.Typeface.DEFAULT)
-    }
-
-    /** Sama seperti pemilih foto: gambarnya datang lewat content provider milik aplikasi lain. */
-    class Gallery : ContentProvider() {
-        override fun onCreate() = true
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(File(Uri.parse(SAMPLE_IMAGES[0].uri).path!!), ParcelFileDescriptor.MODE_READ_ONLY)
-        override fun getType(uri: Uri) = "image/png"
-        override fun query(uri: Uri, a: Array<String>?, b: String?, c: Array<String>?, d: String?): Cursor? = null
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, a: String?, b: Array<String>?) = 0
-        override fun update(uri: Uri, values: ContentValues?, a: String?, b: Array<String>?) = 0
     }
 
     @Test fun `izin baca foto diminta bertahan`() {

@@ -18,11 +18,24 @@ sealed interface Opened {
     data class Damaged(val id: String, val cause: Exception) : Opened
 }
 
+/**
+ * Dari [held], uri yang tidak dipakai proyek mana pun, jadi izinnya boleh dilepas.
+ * Selama ada proyek yang tidak terbaca, tidak ada yang dilepas, karena isi proyek itu tidak diketahui.
+ */
+fun unusedUris(held: List<String>, all: List<Opened>): List<String> {
+    if (all.any { it !is Opened.Ready }) return emptyList()
+    return held - all.filterIsInstance<Opened.Ready>().flatMap { r -> r.project.media.map { it.uri } }.toSet()
+}
+
 /** Satu folder per proyek di [root]. Semua fungsinya membaca atau menulis disk, jadi dipanggil di luar thread tampilan. */
 class ProjectFiles(private val root: File) {
     fun folder(id: String) = File(root, id)
 
-    fun all(): List<Opened> = root.listFiles { f -> f.isDirectory }.orEmpty().mapNotNull { open(it.name) }
+    /** Folder yang gagal dibaca tidak dianggap kosong. Kalau dianggap kosong, izin semua file pengguna ikut dilepas. */
+    fun all(): List<Opened> {
+        val folders = root.listFiles { f -> f.isDirectory } ?: if (root.exists()) throw IOException("Can't list $root") else emptyArray()
+        return folders.mapNotNull { open(it.name) }
+    }
 
     /** Null kalau foldernya tidak berisi proyek. Tidak pernah mengubah file. */
     fun open(id: String): Opened? {

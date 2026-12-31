@@ -1,21 +1,35 @@
 package id.arunika.citra
 
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import id.arunika.citra.core.*
+import id.arunika.citra.render.PEAKS_PER_SECOND
+import id.arunika.citra.render.clipCache
 import id.arunika.citra.render.scene
 import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import kotlin.math.abs
+import kotlin.math.sin
 
-/** Klip dan musik contoh. Tidak punya file asli, jadi gambarnya dipasang lewat [sampleScenes]. */
+/** File kosong, karena yang diperiksa aplikasi saat membuka proyek hanya apakah filenya masih ada. */
+private val sampleFolder by lazy { Files.createTempDirectory("contoh").toFile() }
+private fun sampleFile(name: String) = Uri.fromFile(File(sampleFolder, name).apply { writeText(""); deleteOnExit() }).toString()
+
+/** Klip dan musik contoh. Gambarnya dipasang lewat [sampleScenes], dan gelombang suaranya lewat [install]. */
 val SAMPLE_VIDEOS = listOf(
-    Media("s-pantai", MediaType.VIDEO, "Morning beach.mp4", "contoh:pantai", 12 * SECOND, 1080, 1920, true),
-    Media("s-kota", MediaType.VIDEO, "City street.mp4", "contoh:kota", 18 * SECOND, 1080, 1920, true),
-    Media("s-panggung", MediaType.VIDEO, "Concert.mp4", "contoh:panggung", 25 * SECOND, 1920, 1080, true),
-    Media("s-kopi", MediaType.VIDEO, "Coffee.mp4", "contoh:kopi", 8 * SECOND, 1080, 1080, false),
-    Media("s-hijau", MediaType.VIDEO, "Green screen.mp4", "contoh:hijau", 10 * SECOND, 1080, 1920, false),
+    Media("s-pantai", MediaType.VIDEO, "Morning beach.mp4", sampleFile("pantai.mp4"), 12 * SECOND, 1080, 1920, true),
+    Media("s-kota", MediaType.VIDEO, "City street.mp4", sampleFile("kota.mp4"), 18 * SECOND, 1080, 1920, true),
+    Media("s-panggung", MediaType.VIDEO, "Concert.mp4", sampleFile("panggung.mp4"), 25 * SECOND, 1920, 1080, true),
+    Media("s-kopi", MediaType.VIDEO, "Coffee.mp4", sampleFile("kopi.mp4"), 8 * SECOND, 1080, 1080, false),
+    Media("s-hijau", MediaType.VIDEO, "Green screen.mp4", sampleFile("hijau.mp4"), 10 * SECOND, 1080, 1920, false),
 )
 /** Gambar contoh adalah file sungguhan, karena aplikasi membacanya lagi setiap kali proyek dibuka. */
 val SAMPLE_IMAGES by lazy {
@@ -23,10 +37,10 @@ val SAMPLE_IMAGES by lazy {
     file.outputStream().use { scene("contoh:gunung", 1920, 1080).asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     listOf(Media("s-gunung", MediaType.IMAGE, "Mountain.jpg", Uri.fromFile(file).toString(), 0, 1920, 1080))
 }
-val sampleScenes: Map<String, ImageBitmap> by lazy { SAMPLE_VIDEOS.associate { it.uri to scene(it.uri, it.width / 2, it.height / 2) } }
+val sampleScenes: Map<String, ImageBitmap> by lazy { SAMPLE_VIDEOS.associate { it.uri to scene("contoh:${it.id.drop(2)}", it.width / 2, it.height / 2) } }
 val SAMPLE_MUSIC = listOf(
-    Media("s-akustik", MediaType.AUDIO, "Morning acoustic.mp3", "contoh:akustik", 45 * SECOND, hasAudio = true),
-    Media("s-ketukan", MediaType.AUDIO, "Drum beat.mp3", "contoh:ketukan", 30 * SECOND, hasAudio = true),
+    Media("s-akustik", MediaType.AUDIO, "Morning acoustic.mp3", sampleFile("akustik.mp3"), 45 * SECOND, hasAudio = true),
+    Media("s-ketukan", MediaType.AUDIO, "Drum beat.mp3", sampleFile("ketukan.mp3"), 30 * SECOND, hasAudio = true),
 )
 
 private fun key(p: Prop, s: Double, v: Float, c: Curve = Curve.EaseInOut) = Keyframe(p, seconds(s), v, c)
@@ -35,7 +49,31 @@ private fun key(p: Prop, s: Double, v: Float, c: Curve = Curve.EaseInOut) = Keyf
 fun sampleProjects(): List<Project> = listOf(reels(), logo(), event()).mapIndexed { i, p -> p.copy(updatedAt = p.updatedAt - i * 60_000) }
 
 /** Menaruh proyek di penyimpanan HP seolah pernah dibuat, sebelum aplikasinya dibuka. */
-fun install(projects: List<Project>) = ProjectFiles(File(RuntimeEnvironment.getApplication().filesDir, "projects")).let { files -> projects.forEach(files::save) }
+fun install(projects: List<Project>) {
+    val phone = RuntimeEnvironment.getApplication()
+    ProjectFiles(File(phone.filesDir, "projects")).let { files -> projects.forEach(files::save) }
+    for (m in SAMPLE_VIDEOS + SAMPLE_MUSIC) if (m.hasAudio) File(clipCache(phone, m.uri).apply { mkdirs() }, "wave").writeBytes(sampleWave(m))
+}
+
+/** Sama seperti pemilih file: isinya datang lewat content provider milik aplikasi lain. File di [gone] sudah dihapus pemiliknya. */
+class Gallery : ContentProvider() {
+    override fun onCreate() = true
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        if (uri in gone) throw FileNotFoundException("$uri") else ParcelFileDescriptor.open(File(Uri.parse(SAMPLE_IMAGES[0].uri).path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun getType(uri: Uri): String? = null
+    override fun query(uri: Uri, a: Array<String>?, b: String?, c: Array<String>?, d: String?): Cursor? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, a: String?, b: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, a: String?, b: Array<String>?) = 0
+    companion object { val gone = mutableSetOf<Uri>() }
+}
+
+/** Pola yang mirip gelombang suara, berbeda untuk setiap file. */
+private fun sampleWave(m: Media) = ByteArray((m.duration * PEAKS_PER_SECOND / SECOND).toInt()) {
+    val t = it.toDouble() / PEAKS_PER_SECOND
+    val seed = m.id.hashCode() % 97 / 10.0
+    (abs(sin(t * 7.3 + seed) * 0.6 + sin(t * 23.1 + seed * 2) * 0.4) * (0.55 + 0.45 * abs(sin(t * 1.9))) * 255).toInt().toByte()
+}
 
 private fun reels(): Project {
     val (beach, city, _, coffee) = SAMPLE_VIDEOS

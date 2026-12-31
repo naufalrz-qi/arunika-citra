@@ -12,6 +12,9 @@ val FPS_CHOICES = listOf(24, 25, 30, 60)
 fun frameTicks(fps: Int): Long = SECOND / fps
 fun roundToFrame(t: Long, fps: Int): Long = frameTicks(fps).let { f -> Math.floorDiv(t + f / 2, f) * f }
 fun floorToFrame(t: Long, fps: Int): Long = frameTicks(fps).let { f -> Math.floorDiv(t, f) * f }
+/** Android menghitung waktu media dalam mikrodetik. */
+fun fromMicros(us: Long): Long = us * 7056 / 10
+fun toMicros(t: Long): Long = t * 10 / 7056
 fun seconds(s: Double): Long = Math.round(s * SECOND)
 fun newId(): String = UUID.randomUUID().toString().take(8)
 

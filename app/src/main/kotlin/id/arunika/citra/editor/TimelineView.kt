@@ -78,13 +78,12 @@ import id.arunika.citra.EditorState
 import id.arunika.citra.Panel
 import id.arunika.citra.core.*
 import id.arunika.citra.render.Renderer
+import id.arunika.citra.render.loudest
 import id.arunika.citra.ui.Citra
 import id.arunika.citra.ui.Icons
 import id.arunika.citra.ui.clock
 import id.arunika.citra.ui.shortSeconds
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private val RULER = 26.dp
 private val MAIN = 52.dp
@@ -403,15 +402,16 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
 /** Isi blok: cuplikan gambar untuk klip, gelombang untuk suara. */
 @Composable
 private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long) {
-    if (l.type == LayerType.AUDIO) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
+    val peaks = renderer.assets.waves[media?.uri]?.takeIf { media?.missing == false }
+    if (l.type == LayerType.AUDIO && peaks != null) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, peaks, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
     if ((l.type != LayerType.VIDEO && l.type != LayerType.IMAGE) || media == null || media.missing) return
     Canvas(Modifier.fillMaxSize()) {
         val aspect = if (media.height == 0) 1f else media.width.toFloat() / media.height
         val tile = Size((size.height * aspect).coerceAtLeast(12f), size.height)
         visible(scale, start, tile.width) { x ->
-            translate(x, 0f) { with(renderer) { media(media, tile) } }
+            translate(x, 0f) { with(renderer) { if (media.type == MediaType.VIDEO) still(media, l.sourceAt(scale.time(x + tile.width / 2).coerceIn(0, length)), tile) else media(media, tile) } }
         }
-        if (media.hasAudio) waveform(scale, l, start, length, s.project.fps, Color.White.copy(alpha = 0.55f), 13.dp.toPx())
+        if (peaks != null) waveform(scale, l, peaks, start, length, s.project.fps, Color.White.copy(alpha = 0.55f), 13.dp.toPx())
     }
 }
 
@@ -422,14 +422,13 @@ private inline fun DrawScope.visible(scale: Scale, start: Long, step: Float, dra
     translate(-skip, 0f) { while (x < skip + size.width) { draw(x); x += step } }
 }
 
-/** Gelombang suara tiruan: polanya tetap untuk detik sumber yang sama, dan tingginya mengikuti volume dan fade. */
-private fun DrawScope.waveform(scale: Scale, l: Layer, start: Long, length: Long, fps: Int, color: Color, height: Float) {
-    val seed = (l.mediaId ?: "").hashCode() % 97 / 10.0
-    visible(scale, start, 3.dp.toPx()) { x ->
+/** Gelombang suara dari filenya. Tingginya ikut volume dan fade. */
+private fun DrawScope.waveform(scale: Scale, l: Layer, peaks: ByteArray, start: Long, length: Long, fps: Int, color: Color, height: Float) {
+    val step = 3.dp.toPx()
+    visible(scale, start, step) { x ->
         val local = scale.time(x).coerceIn(0, length)
-        val t = l.sourceAt(local).toDouble() / SECOND
-        val v = abs(sin(t * 7.3 + seed) * 0.6 + sin(t * 23.1 + seed * 2) * 0.4) * (0.55 + 0.45 * abs(sin(t * 1.9)))
-        val h = (height * 0.9f * v.toFloat() * l.gainAt(local, fps).coerceAtMost(1.1f)).coerceAtLeast(1f)
+        val v = loudest(peaks, l.sourceAt(local), l.sourceAt(scale.time(x + step).coerceIn(0, length)))
+        val h = (height * 0.9f * v * l.gainAt(local, fps).coerceAtMost(1.1f)).coerceAtLeast(1f)
         drawRect(color, Offset(x, (height - h) / 2), Size(1.6.dp.toPx(), h))
     }
 }

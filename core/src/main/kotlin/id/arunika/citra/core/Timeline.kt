@@ -206,17 +206,24 @@ fun Project.snapPoints(compId: String, exceptId: String, extra: List<Long> = emp
 fun snap(t: Long, points: List<Long>, threshold: Long): Long =
     points.minByOrNull { abs(it - t) }?.takeIf { abs(it - t) <= threshold } ?: t
 
-/** Mengganti file yang hilang. Klip dipendekkan kalau file barunya lebih pendek. */
+/** Mengganti file yang hilang. Klip dipendekkan kalau file barunya lebih pendek, dan diperkecil kalau bentuknya beda, supaya tidak gepeng. */
 fun Project.relink(mediaId: String, new: Media): Edit {
     var shortened = 0
+    val old = media(mediaId)
+    val wider = if (old == null || minOf(old.width, old.height, new.width, new.height) <= 0) 1f else new.width.toFloat() / new.height * old.height / old.width
+    fun fit(p: Prop, v: Float) = when (p) { Prop.WIDTH -> v * minOf(1f, wider); Prop.HEIGHT -> v / maxOf(1f, wider); else -> v }
+    // Klip baru dipasang sepanjang ini juga, jadi memilih lagi file yang sama tidak dianggap lebih pendek.
+    val end = roundToFrame(new.duration, fps)
     val media = media.map { if (it.id == mediaId) new.copy(id = mediaId, missing = false) else it }
     var p = copy(media = media)
     for (c in compositions.filter { k -> k.all.any { it.mediaId == mediaId } }) {
         p = p.edit(c.id) { k ->
-            k.mapLayers { l ->
-                if (l.mediaId != mediaId || new.duration <= 0 || l.sourceOut <= new.duration) return@mapLayers l
+            k.mapLayers { was ->
+                if (was.mediaId != mediaId) return@mapLayers was
+                val l = was.copy(width = fit(Prop.WIDTH, was.width), height = fit(Prop.HEIGHT, was.height), keyframes = was.keyframes.map { it.copy(value = fit(it.prop, it.value)) })
+                if (new.duration <= 0 || l.sourceOut <= end) return@mapLayers l
                 shortened++
-                l.copy(sourceOut = new.duration, sourceIn = l.sourceIn.coerceAtMost((new.duration - frame).coerceAtLeast(0)))
+                l.copy(sourceOut = end, sourceIn = l.sourceIn.coerceAtMost((end - frame).coerceAtLeast(0)))
             }
         }
     }

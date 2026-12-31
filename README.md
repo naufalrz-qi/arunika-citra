@@ -1,11 +1,12 @@
 # Arunika Citra
 
-Editor video untuk Android yang masih dikerjakan. Proyek sudah tersimpan di HP dan bisa berisi gambar, teks, dan shape. **Video dan musik belum bisa diambil dari HP, dan export belum membuat file**.
+Editor video untuk Android yang masih dikerjakan. Proyek tersimpan di HP dan bisa berisi video, musik, gambar, teks, dan shape. **Video masih tampil sebagai gambar diam, suara belum terdengar, dan export belum membuat file**.
 
 Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 ## Yang sudah bisa dicoba
 
+- **Video dan musik dari HP**: arah rekaman, durasi, dan suaranya dibaca dari file, lalu gambar kecil dan gelombang suaranya muncul di timeline. File yang hilang ditandai dan bisa diganti
 - **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi, marker, layer bebas, dan snap
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna, dengan 5 kurva jadi dan grafik yang bisa digeser
 - **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
@@ -22,8 +23,8 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 | Bagian | Yang terjadi sekarang |
 | --- | --- |
-| Klip video dan musik | Belum bisa diambil dari HP. Gambar dan font sudah bisa |
-| Suara | Belum ada |
+| Preview video | Satu gambar diam untuk setiap video, belum diputar |
+| Suara | Gelombangnya asli, tetapi belum terdengar |
 | Proxy dan export | Hanya menampilkan kemajuan. Tidak ada file yang dibuat |
 | Chroma key | Setelannya tersimpan, tetapi belum terlihat hasilnya |
 
@@ -31,7 +32,7 @@ Aplikasi ini tidak meminta izin apa pun dan tidak memakai internet.
 
 ## Penyimpanan proyek
 
-Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`, `project.backup.json`, dan font yang dipakai. Gambar tidak disalin, jadi gambar yang dihapus dari HP akan ditandai hilang. Menghapus aplikasi juga menghapus semua proyeknya.
+Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`, `project.backup.json`, dan font yang dipakai. Video, musik, dan gambar tidak disalin, jadi yang dihapus dari HP akan ditandai hilang. Gambar kecil dan gelombang suara disimpan terpisah, dan dibuat lagi kalau terhapus. Menghapus aplikasi juga menghapus semua proyeknya.
 
 ## Memasang di HP
 

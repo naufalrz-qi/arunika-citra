@@ -1,20 +1,29 @@
 package id.arunika.citra
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import id.arunika.citra.core.Media
 import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.ProjectFiles
+import id.arunika.citra.core.unusedUris
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
 import id.arunika.citra.render.Renderer
 import id.arunika.citra.render.THUMB_SIDE
+import id.arunika.citra.render.checkThere
+import id.arunika.citra.render.clipCache
+import id.arunika.citra.render.poster
+import id.arunika.citra.render.strip
+import id.arunika.citra.render.wave
 import id.arunika.citra.ui.moment
 import java.io.File
 import java.util.UUID
@@ -23,7 +32,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -68,12 +79,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val unsaved = ConcurrentHashMap.newKeySet<String>()
     private var timer: Job? = null
     private var editedAt: Long? = null
-    private var images: Job? = null
+    private var media: Job? = null
+    /** Dipakai test untuk menunggu gambar dan gelombang selesai dibuat. */
+    val readingMedia: Boolean get() = media?.isActive == true
 
     init {
         log("start", "Arunika Citra ${BuildConfig.VERSION_NAME}")
         onDisk("list", "Your projects couldn't be read. Close the app and open it again.", { loading = false }) {
             val from = SystemClock.elapsedRealtime()
+            // Dicatat sebelum proyeknya dibaca, supaya izin file yang baru dipilih pengguna tidak ikut dilepas.
+            val held = getApplication<Application>().contentResolver.persistedUriPermissions.map { it.uri.toString() }
             val all = files.all()
             val ready = all.filterIsInstance<Opened.Ready>().sortedByDescending { it.project.updatedAt }
             val broken = all.mapNotNull {
@@ -88,13 +103,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 for (f in r.project.fonts) if (!assets.loadFont(f, files.folder(r.project.id))) log("error", "${r.project.id} is missing font ${f.id}")
             }
             log("open", "${ready.size} projects in ${SystemClock.elapsedRealtime() - from} ms")
+            // Hanya di sini, saat belum ada riwayat undo yang bisa memanggil filenya kembali.
+            letGo(unusedUris(held, all))
             onScreen {
                 // Pengguna bisa saja sudah membuat proyek baru sebelum daftarnya selesai dibaca.
                 projects = projects + ready.map { it.project }
                 restored = ready.filter { it.fromBackup }.associate { it.project.id to it.project.updatedAt }
                 unreadable = broken
                 loading = false
-                loadImages()
+                loadMedia()
             }
         }
     }
@@ -107,14 +124,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (stack.size <= 1) return
         val leaving = screen
         stack = stack.dropLast(1)
-        if (leaving == Screen.EDITOR) { editor?.done(); save(); editor = null; loadImages() }
+        if (leaving == Screen.EDITOR) { editor?.done(); save(); editor = null; loadMedia() }
     }
 
     fun open(p: Project) {
         log("open", "${p.id}, ${p.compositions.sumOf { it.all.size }} layers")
         editor = EditorState(p, ::edited).also { e -> restored[p.id]?.let { e.message = "This project's file was damaged, so its backup is open. Last change: ${moment(it)}." } }
         stack = listOf(Screen.PROJECTS, Screen.EDITOR)
-        loadImages()
+        loadMedia()
     }
 
     fun create(p: Project) { projects = listOf(p) + projects; write(p); open(p) }
@@ -180,21 +197,57 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private fun onScreen(change: () -> Unit) { viewModelScope.launch(Dispatchers.Main) { change() } }
 
-    /** Gambar proyek yang terbuka dimuat penuh. Untuk gambar kecil di daftar cukup versi kecilnya, supaya memori tidak habis. */
-    private fun loadImages() {
-        images?.cancel()
-        images = viewModelScope.launch {
-            val open = editor
-            val list = (open?.let { listOf(it.project) } ?: projects).flatMap { it.media }.filter { it.type == MediaType.IMAGE }.map { it.uri }.distinct()
-            for (uri in list) {
-                val have = assets.bitmaps[uri]?.let { maxOf(it.width, it.height) > THUMB_SIDE }
-                if (have == (open != null)) continue
-                val image = withContext(Dispatchers.IO) { runCatching { assets.loadImage(getApplication<Application>().contentResolver, uri, if (open != null) MAX_IMAGE_SIDE else THUMB_SIDE) } }
-                image.onSuccess { assets.bitmaps[uri] = it }.onFailure { if (open != null) log("error", "${open.project.id} can't read an image: $it") }
-                // Kehabisan memori bukan berarti filenya hilang.
-                if (image.exceptionOrNull() !is OutOfMemoryError) open?.markMissing(uri, image.isFailure)
-            }
+    /** Melepas izin baca file yang tidak dipakai lagi, beserta gambar kecil dan gelombangnya. Android membatasi jumlah izin yang bisa disimpan. */
+    private fun letGo(uris: List<String>) {
+        val phone = getApplication<Application>()
+        for (uri in uris) {
+            runCatching { phone.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            clipCache(phone, uri).deleteRecursively()
         }
+        if (uris.isNotEmpty()) log("release", "${uris.size} files no project uses")
+    }
+
+    /**
+     * Gambar proyek yang terbuka dimuat penuh, lalu gambar kecil dan gelombang untuk timeline dibuat satu per satu.
+     * Untuk daftar proyek cukup gambar versi kecil, supaya memori tidak habis.
+     */
+    fun loadMedia() {
+        val before = media
+        media = viewModelScope.launch {
+            before?.cancelAndJoin()
+            val open = editor
+            val phone = getApplication<Application>()
+            val list = (open?.let { listOf(it.project) } ?: projects).flatMap { it.media }.distinctBy { it.uri }
+            if (open == null) { assets.strips.clear(); assets.waves.clear() }
+            for (m in list) loadPicture(m, open)
+            if (open == null) return@launch
+            suspend fun <T> make(what: String, m: Media, work: (() -> Unit) -> T): T? {
+                if (open.project.media.none { it.uri == m.uri && !it.missing }) return null
+                val made = withContext(Dispatchers.IO) { runCatching { work { ensureActive() } } }
+                ensureActive()
+                return made.onFailure { log("error", "${open.project.id} can't make $what for ${m.id}: $it") }.getOrNull()
+            }
+            for (m in list) if (m.type == MediaType.VIDEO && m.uri !in assets.strips) make("pictures", m) { assets.strip(phone, m, it) }?.let { assets.strips[m.uri] = it }
+            for (m in list) if (m.hasAudio && m.uri !in assets.waves) make("a waveform", m) { wave(phone, m, it) }?.let { assets.waves[m.uri] = it }
+        }
+    }
+
+    private suspend fun loadPicture(m: Media, open: EditorState?) {
+        val phone = getApplication<Application>()
+        // Gambar kecil video bisa datang dari simpanan, jadi filenya sendiri dicek terpisah. Gambar dicek dengan membacanya.
+        if (m.type != MediaType.IMAGE && open != null) {
+            val gone = withContext(Dispatchers.IO) { runCatching { checkThere(phone, m.uri) }.exceptionOrNull() }
+            gone?.let { log("error", "${open.project.id} can't open ${m.id}: $it") }
+            open.markMissing(m.uri, gone != null)
+            if (gone != null) return
+        }
+        val have = assets.bitmaps[m.uri]?.let { maxOf(it.width, it.height) > THUMB_SIDE }
+        if (m.type == MediaType.AUDIO || have == (open != null)) return
+        val side = if (open != null) MAX_IMAGE_SIDE else THUMB_SIDE
+        val image = withContext(Dispatchers.IO) { runCatching { if (m.type == MediaType.VIDEO) assets.poster(phone, m, side) else assets.loadImage(phone.contentResolver, m.uri, side) } }
+        image.onSuccess { assets.bitmaps[m.uri] = it }.onFailure { if (open != null) log("error", "${open.project.id} can't read a picture: $it") }
+        // Kehabisan memori bukan berarti filenya hilang.
+        if (m.type == MediaType.IMAGE && image.exceptionOrNull() !is OutOfMemoryError) open?.markMissing(m.uri, image.isFailure)
     }
 
     /** Yang sudah antre tetap ditulis sampai habis. */

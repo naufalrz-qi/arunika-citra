@@ -19,9 +19,9 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /** Gambar pengganti isi klip contoh, karena test tidak punya file video. */
-fun scene(uri: String, width: Int, height: Int): ImageBitmap = ImageBitmap(width, height).also { image ->
+fun scene(uri: String, width: Int, height: Int, t: Float = 2.5f): ImageBitmap = ImageBitmap(width, height).also { image ->
     val size = Size(width.toFloat(), height.toFloat())
-    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), size) { drawScene(uri, size.width, size.height, 2.5f) }
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), size) { drawScene(uri, size.width, size.height, t) }
 }
 
 private fun wave(t: Float, period: Float, phase: Float = 0f) = sin((t / period + phase) * 2 * PI).toFloat()

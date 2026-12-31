@@ -71,6 +71,19 @@ class ProjectFilesTest {
         assertEquals(TransitionType.entries.toSet(), p.root.transitions.map { it.type }.toSet())
     }
 
+    @Test fun `hanya izin file yang tidak dipakai proyek mana pun yang dilepas`() {
+        fun project(id: String, vararg uris: String) = Opened.Ready(everything(id).copy(media = uris.map { Media(it, MediaType.VIDEO, it, it) }), fromBackup = false)
+        val held = listOf("a", "b", "c", "d"); val all = listOf(project("1", "a", "b"), project("2", "b", "x"))
+        assertEquals(listOf("c", "d"), unusedUris(held, all)); assertEquals("Semua proyek sudah dihapus", held, unusedUris(held, emptyList()))
+        // Isi proyek yang tidak terbaca tidak diketahui, jadi bisa saja memakai "c".
+        assertEquals(emptyList<String>(), unusedUris(held, all + Opened.Damaged("3", Exception()))); assertEquals(emptyList<String>(), unusedUris(held, all + Opened.Newer("4", null)))
+    }
+
+    @Test fun `folder proyek yang gagal dibaca tidak dianggap kosong`() {
+        assertEquals("Belum pernah membuat proyek", emptyList<Opened>(), ProjectFiles(File(temp.root, "belum ada")).all())
+        try { ProjectFiles(temp.newFile("bukan folder")).all(); fail("Seharusnya gagal") } catch (e: java.io.IOException) { assertTrue(e.message!!.contains("bukan folder")) }
+    }
+
     /** File ini mewakili proyek yang sudah tersimpan di HP. Kalau test ini gagal, proyek lama tidak bisa dibuka lagi. */
     @Test fun `file versi 1 yang sudah tersimpan tetap terbaca`() {
         val text = checkNotNull(javaClass.getResource("/project-v1.json")) { "project-v1.json tidak ada" }.readText()

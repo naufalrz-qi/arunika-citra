@@ -2,6 +2,7 @@ package id.arunika.citra.engine
 
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.opengl.Matrix
@@ -44,6 +45,17 @@ class FramePicker(private val release: (index: Int, show: Boolean) -> Unit) {
     private companion object { const val NONE = -1 }
 }
 
+/** HP ini punya decoder untuk jenis [mime], misalnya "video/hevc". */
+fun canPlay(mime: String): Boolean =
+    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c -> !c.isEncoder && c.supportedTypes.any { it.equals(mime, ignoreCase = true) } }
+
+/** Memilih track pertama jenis [kind] yang bisa diputar. Rekaman Dolby Vision bisa berisi dua track video, dan tidak semua HP bisa memutar yang pertama. */
+fun MediaExtractor.pick(kind: String): MediaFormat {
+    val track = (0 until trackCount).first { i -> getTrackFormat(i).getString(MediaFormat.KEY_MIME)!!.let { it.startsWith(kind) && canPlay(it) } }
+    selectTrack(track)
+    return getTrackFormat(track)
+}
+
 /** Satu video yang dibuka: decoder yang menulis langsung ke texture GPU, tanpa lewat Bitmap. */
 class VideoSource(path: String, callbacks: Handler) {
     val texture = newTexture(VIDEO_TEXTURE)
@@ -66,9 +78,7 @@ class VideoSource(path: String, callbacks: Handler) {
     init {
         screen.setOnFrameAvailableListener({ arrived.release() }, callbacks)
         extractor.setDataSource(path)
-        val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/") }
-        extractor.selectTrack(track)
-        val format = extractor.getTrackFormat(track)
+        val format = extractor.pick("video/")
         // Sejak Android 10, frame yang telat diambil dibuang diam-diam kalau tidak dilarang. Kunci ini resmi sejak Android 12.
         format.setInteger("allow-frame-drop", 0)
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)

@@ -33,8 +33,8 @@ class FlowTest : Shots() {
         tap("New project"); tap("16:9"); tap("60"); tap("Create project")
         assertEquals(1920 to 60, s.project.width to s.project.fps)
         ui.onNodeWithText("Export").assertIsNotEnabled()
-        tap("Import"); ui.onNodeWithText("Video import isn't ready yet.", substring = true).assertExists(); shot("16b-impor-video"); tap("Music"); ui.onNodeWithText("Music import isn't ready yet.", substring = true).assertExists(); tap("Close panel")
-        // Klip contoh dimasukkan langsung, karena impor video baru ada di bagian berikutnya.
+        tap("Import"); ui.onNodeWithText("still picture", substring = true).assertExists(); shot("16b-impor-video"); tap("Music"); ui.onNodeWithText("Sound comes in a later version", substring = true).assertExists(); tap("Close panel")
+        // Klip contoh dimasukkan langsung. Pemilih filenya diuji di MediaTest.
         val m = SAMPLE_VIDEOS[2]; s.add(s.project.withMedia(m).layerFrom(m), main = true, m); s.proxies[m.id] = 0f; s.clearSelection(); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
         assertEquals("Proxy simulasi selesai", true, s.proxies.values.all { it >= 1f })
         assertEquals(1, s.comp.mainTrack.size)
@@ -121,7 +121,7 @@ class FlowTest : Shots() {
 
     @Test fun `file hilang menahan export sampai diganti`() {
         app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsNotEnabled(); tap("Back")
-        tap("Choose file"); ui.onNodeWithText("comes in the next version", substring = true).assertExists()
+        tap("Choose file"); ui.onNodeWithText("“Opening speech.mp4” is no longer where it was. Choose a replacement file.").assertExists(); ui.onNodeWithText("From phone").assertExists()
         s.runEdit { it.relink("s-hilang", SAMPLE_VIDEOS[3]) }; ui.waitForIdle()
         assertTrue(s.message!!.contains("is shorter")); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsEnabled()
     }

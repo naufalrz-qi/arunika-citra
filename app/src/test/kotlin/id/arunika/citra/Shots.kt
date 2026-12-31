@@ -51,8 +51,9 @@ abstract class Shots {
         }
     }
 
+    /** Gambar dan gelombang dibuat di thread lain, jadi ditunggu supaya ikut terfoto. */
     fun shot(name: String) {
-        ui.waitForIdle()
+        until("media selesai dibaca") { !app.readingMedia }
         val f = File("build/layar/$name.png").apply { parentFile!!.mkdirs() }
         f.outputStream().use { ui.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

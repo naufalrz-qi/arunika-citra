@@ -1,6 +1,7 @@
 package id.arunika.citra.render
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
 import android.graphics.Typeface
@@ -40,6 +41,9 @@ const val THUMB_SIDE = 256
 class Assets {
     /** Kuncinya uri media. ID media bisa sama di dua proyek hasil duplikat yang gambarnya sudah berbeda. */
     val bitmaps = mutableStateMapOf<String, ImageBitmap>()
+    /** Gambar kecil sepanjang video dan puncak suaranya, juga per uri. Hanya untuk proyek yang sedang dibuka. */
+    val strips = mutableStateMapOf<String, ImageBitmap>()
+    val waves = mutableStateMapOf<String, ByteArray>()
     private val typefaces = mutableStateMapOf<String, Typeface>()
 
     /** Font sendiri yang belum selesai dimuat, atau filenya hilang, sementara memakai font bawaan. */
@@ -71,6 +75,10 @@ class Assets {
         return Media(newId(), MediaType.IMAGE, name, uri.toString(), width = bitmap.width, height = bitmap.height) to bitmap
     }
 
+    /** File yang baru dipilih pengguna. Yang tidak bisa dipakai ditolak lewat [EditRejected], dengan nama file dan alasannya. */
+    fun read(context: Context, type: MediaType, uri: Uri): Picked =
+        if (type == MediaType.IMAGE) readImage(context.contentResolver, uri).let { (m, image) -> Picked(m, image) } else readClip(context, type, uri)
+
     /** Meminta izin baca yang tetap berlaku setelah aplikasi ditutup dan HP dinyalakan ulang. False kalau aplikasi asalnya menolak. */
     fun keepAccess(resolver: ContentResolver, uri: Uri): Boolean = try {
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); true
@@ -97,7 +105,7 @@ class Assets {
         return typeface != null
     }
 
-    private fun displayName(resolver: ContentResolver, uri: Uri): String = try {
+    internal fun displayName(resolver: ContentResolver, uri: Uri): String = try {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     } catch (e: Exception) { null } ?: uri.lastPathSegment ?: "File"
 }

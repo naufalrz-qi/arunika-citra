@@ -107,6 +107,22 @@ class TimelineTest {
         near(6.0, e.project.len("a")); assertTrue(e.note!!.contains("1 clip"))
     }
 
+    @Test fun `memilih lagi file yang sama tidak dianggap lebih pendek`() {
+        // 5,02 detik di proyek 30 fps menjadi 151 frame, sedikit lebih panjang dari filenya.
+        val same = Media("x", MediaType.VIDEO, "sama.mp4", "contoh:2", duration = seconds(5.02))
+        val e = project(listOf(clip("a", 1.0).copy(sourceOut = roundToFrame(same.duration, 30)))).relink("m", same)
+        assertEquals(null, e.note); assertEquals(151, e.project.root.mainTrack[0].duration(30) / e.project.frame)
+    }
+
+    @Test fun `file pengganti yang bentuknya beda tidak gepeng`() {
+        fun media(w: Int, h: Int) = Media("m", MediaType.VIDEO, "v.mp4", "contoh:$w", 60 * S, w, h)
+        fun swap(from: Media, to: Media, l: Layer) = project(listOf(l)).copy(media = listOf(from)).relink("m", to).project.root.mainTrack[0]
+        val tall = media(1080, 1920); val wide = media(1920, 1080); val l = clip("a", 4.0).copy(keyframes = listOf(Keyframe(Prop.HEIGHT, 0, 0.5f), Keyframe(Prop.X, 0, 0.3f)))
+        val a = swap(tall, wide, l); near(1.0, a.width.toDouble()); near(0.3164, a.height.toDouble(), 0.001); near(0.1582, a.keyframes[0].value.toDouble(), 0.001); near(0.3, a.keyframes[1].value.toDouble(), 0.001)
+        val b = swap(wide, tall, l); near(0.3164, b.width.toDouble(), 0.001); near(1.0, b.height.toDouble())
+        assertEquals("Bentuknya sama", l, swap(wide, media(1280, 720), l))
+    }
+
     @Test fun `layer terkunci menolak diubah`() {
         val p = project(listOf(clip("a", 4.0).copy(locked = true)))
         assertTrue(rejected { p.split(ROOT, "a", 2 * S) }.contains("locked"))
