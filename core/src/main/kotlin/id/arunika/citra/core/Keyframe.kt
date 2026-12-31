@@ -6,7 +6,7 @@ enum class Prop(val min: Float, val max: Float) {
     X(-4f, 5f), Y(-4f, 5f),
     WIDTH(0.01f, 8f), HEIGHT(0.01f, 8f), SCALE(0f, 10f),
     ROTATION(-3600f, 3600f), OPACITY(0f, 1f), VOLUME(0f, 2f),
-    BRIGHTNESS(-100f, 100f), CONTRAST(-100f, 100f), SATURATION(-100f, 100f), TEMPERATURE(-100f, 100f),
+    BRIGHTNESS(-100f, 100f), CONTRAST(-100f, 100f), SATURATION(-100f, 100f), TEMPERATURE(-100f, 100f), HUE(-180f, 180f),
 }
 
 /** Properti yang diberi keyframe bersama-sama, supaya posisi X dan Y tidak terpisah. */
@@ -16,7 +16,7 @@ enum class PropGroup(val props: List<Prop>) {
     ROTATION(listOf(Prop.ROTATION)),
     OPACITY(listOf(Prop.OPACITY)),
     VOLUME(listOf(Prop.VOLUME)),
-    ADJUSTMENT(listOf(Prop.BRIGHTNESS, Prop.CONTRAST, Prop.SATURATION, Prop.TEMPERATURE)),
+    ADJUSTMENT(listOf(Prop.BRIGHTNESS, Prop.CONTRAST, Prop.SATURATION, Prop.TEMPERATURE, Prop.HUE)),
 }
 
 val Prop.group: PropGroup get() = PropGroup.entries.first { this in it.props }
@@ -77,6 +77,7 @@ fun Layer.base(prop: Prop): Float = when (prop) {
     Prop.CONTRAST -> adjustment.contrast
     Prop.SATURATION -> adjustment.saturation
     Prop.TEMPERATURE -> adjustment.temperature
+    Prop.HUE -> adjustment.hue
 }
 
 fun Layer.withBase(prop: Prop, value: Float): Layer {
@@ -94,6 +95,7 @@ fun Layer.withBase(prop: Prop, value: Float): Layer {
         Prop.CONTRAST -> copy(adjustment = adjustment.copy(contrast = v))
         Prop.SATURATION -> copy(adjustment = adjustment.copy(saturation = v))
         Prop.TEMPERATURE -> copy(adjustment = adjustment.copy(temperature = v))
+        Prop.HUE -> copy(adjustment = adjustment.copy(hue = v))
     }
 }
 
@@ -126,9 +128,9 @@ fun Layer.valueAt(prop: Prop, local: Long): Float {
     return raw.coerceIn(prop.min, prop.max)
 }
 
-fun Layer.adjustmentAt(local: Long): Adjustment = Adjustment(
-    valueAt(Prop.BRIGHTNESS, local), valueAt(Prop.CONTRAST, local),
-    valueAt(Prop.SATURATION, local), valueAt(Prop.TEMPERATURE, local),
+fun Layer.adjustmentAt(local: Long): Adjustment = adjustment.copy(
+    brightness = valueAt(Prop.BRIGHTNESS, local), contrast = valueAt(Prop.CONTRAST, local),
+    saturation = valueAt(Prop.SATURATION, local), temperature = valueAt(Prop.TEMPERATURE, local), hue = valueAt(Prop.HUE, local),
 )
 
 /** Volume akhir pada [local], sudah termasuk keyframe, fade in, dan fade out. */

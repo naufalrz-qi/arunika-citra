@@ -2,6 +2,7 @@ package id.arunika.citra.render
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -10,14 +11,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -25,11 +30,13 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toComposeRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.core.Adjustment
 import id.arunika.citra.core.ChromaKey
+import id.arunika.citra.core.ColorShifter
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.Layer
 import id.arunika.citra.core.LayerType
@@ -47,9 +54,11 @@ import id.arunika.citra.core.adjustmentAt
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.valueAt
-import id.arunika.citra.ui.INDONESIA
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /** Kotak sebuah layer di kanvas, dalam piksel. */
 data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rotation: Float) {
@@ -63,15 +72,21 @@ data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rot
     }
 }
 
+private const val MAX_SHIFT_PIXELS = 600_000f
+
 class Renderer(private val assets: Assets) {
     private data class TextKey(val style: TextStyle, val width: Int, val px: Float)
     private val layouts = LruCache<TextKey, StaticLayout>(64)
+    private val shifters = LruCache<Adjustment, ColorShifter>(4)
 
     private fun layout(style: TextStyle, width: Float, px: Float): StaticLayout {
         val key = TextKey(style, width.toInt().coerceAtLeast(1), px)
         layouts.get(key)?.let { return it }
         val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = assets.typeface(style.font); textSize = px.coerceAtLeast(1f)
+            val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
+            // Font yang tidak punya versi tebal atau miring ditebalkan dan dimiringkan oleh Android.
+            typeface = Typeface.create(assets.typeface(style.font), face); isUnderlineText = style.underline
+            textSize = px.coerceAtLeast(1f)
         }
         val align = when (style.align) {
             TextAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
@@ -102,14 +117,14 @@ class Renderer(private val assets: Assets) {
         val below = items.take(k)
         val adj = items[k]
         val alpha = adj.layer.valueAt(Prop.OPACITY, adj.local)
-        val filter = colorFilter(adj.layer.adjustmentAt(adj.local))
+        val adjustment = adj.layer.adjustmentAt(adj.local)
         val all = Rect(Offset.Zero, canvas)
         if (alpha >= 1f && adj.layer.mask == null) {
-            sheet(all, filter = filter) { drawItems(p, compId, below, t, canvas) }
+            adjusted(all, 1f, adjustment) { drawItems(p, compId, below, t, canvas) }
         } else {
             drawItems(p, compId, below, t, canvas)
             sheet(all, alpha = alpha) {
-                sheet(all, filter = filter) { drawItems(p, compId, below, t, canvas) }
+                adjusted(all, 1f, adjustment) { drawItems(p, compId, below, t, canvas) }
                 adj.layer.mask?.let { m ->
                     if (m.shape == MaskShape.LAYER) cutWithLayer(p, compId, m, t, canvas)
                     else transformed(box(adj, canvas)) { b -> cutWithShape(m, b) }
@@ -144,7 +159,7 @@ class Renderer(private val assets: Assets) {
                 content(p, item, b, canvas)
                 mask?.let { cutWithShape(it, b) }
             }
-            if (plain) body() else sheet(bounds, alpha, if (adjustment.isNeutral) null else colorFilter(adjustment), body = body)
+            if (plain) body() else adjusted(bounds, alpha, adjustment, body)
             if (item.black > 0f) drawRect(Color.Black, b.topLeft, b.size, alpha = item.black.coerceIn(0f, 1f))
         }
     }
@@ -158,6 +173,33 @@ class Renderer(private val assets: Assets) {
         canvas.saveLayer(bounds, Paint().apply { this.alpha = alpha.coerceIn(0f, 1f); colorFilter = filter; blendMode = blend })
         body()
         canvas.restore()
+    }
+
+    /**
+     * Menggambar [body] dengan warna yang sudah diatur. Hue dan HSL dihitung per piksel, lalu sisanya lewat matriks warna.
+     * ponytail: dihitung di CPU dengan batas [MAX_SHIFT_PIXELS], jadi gambarnya sedikit lebih lembut. Ganti dengan shader saat mesin video ada.
+     */
+    private fun DrawScope.adjusted(bounds: Rect, alpha: Float, a: Adjustment, body: DrawScope.() -> Unit) {
+        val filter = if (a.isNeutral) null else colorFilter(a)
+        if (!a.shiftsColor) return sheet(bounds, alpha, filter, body = body)
+        val area = bounds.intersect(drawContext.canvas.nativeCanvas.clipBounds.toComposeRect())
+        if (area.isEmpty) return
+        val k = minOf(1f, sqrt(MAX_SHIFT_PIXELS / (area.width * area.height)))
+        val w = ceil(area.width * k).toInt()
+        val h = ceil(area.height * k).toInt()
+        val image = ImageBitmap(w, h)
+        CanvasDrawScope().draw(this, layoutDirection, Canvas(image), Size(w.toFloat(), h.toFloat())) {
+            withTransform({ scale(w / area.width, h / area.height, Offset.Zero); translate(-area.left, -area.top) }) { body() }
+        }
+        val pixels = IntArray(w * h)
+        val bitmap = image.asAndroidBitmap()
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val key = Adjustment(hue = a.hue, bands = a.bands)
+        (shifters.get(key) ?: ColorShifter(key).also { shifters.put(key, it) }).apply(pixels)
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        withTransform({ translate(area.left, area.top); scale(area.width / w, area.height / h, Offset.Zero) }) {
+            drawImage(image, alpha = alpha.coerceIn(0f, 1f), colorFilter = filter)
+        }
     }
 
     private fun DrawScope.cutWithLayer(p: Project, compId: String, mask: Mask, t: Long, canvas: Size) =
@@ -224,7 +266,7 @@ class Renderer(private val assets: Assets) {
             textSize = px; color = android.graphics.Color.WHITE; typeface = assets.typeface("ramping"); textAlign = AndroidPaint.Align.CENTER
             setShadowLayer(px * 0.15f, 0f, 0f, android.graphics.Color.BLACK)
         }
-        drawContext.canvas.nativeCanvas.drawText(String.format(INDONESIA, "Detik sumber %.1f", t), area.width / 2, area.height - px * 0.8f, paint)
+        drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "Source %.1f s", t), area.width / 2, area.height - px * 0.8f, paint)
     }
 
     private fun DrawScope.missing(name: String, area: Size) {
@@ -237,7 +279,7 @@ class Renderer(private val assets: Assets) {
         val px = minOf(area.width, area.height) * 0.06f
         if (px < 7f) return
         val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { textSize = px; color = 0xFFFFB4AB.toInt(); textAlign = AndroidPaint.Align.CENTER }
-        drawContext.canvas.nativeCanvas.drawText("File hilang", area.width / 2, area.height / 2, paint)
+        drawContext.canvas.nativeCanvas.drawText("Missing file", area.width / 2, area.height / 2, paint)
         drawContext.canvas.nativeCanvas.drawText(name, area.width / 2, area.height / 2 + px * 1.4f, paint)
     }
 
@@ -275,7 +317,7 @@ class Renderer(private val assets: Assets) {
     }
 }
 
-/** Setiap nilai berkisar -100 sampai 100, dan 0 berarti tidak berubah. */
+/** Setiap nilai berkisar -100 sampai 100, dan 0 berarti tidak berubah. Hue dan HSL tidak bisa dihitung dengan matriks. */
 fun colorFilter(a: Adjustment): ColorFilter {
     val s = 1 + a.saturation / 100f
     val r = 0.213f * (1 - s); val g = 0.715f * (1 - s); val b = 0.072f * (1 - s)

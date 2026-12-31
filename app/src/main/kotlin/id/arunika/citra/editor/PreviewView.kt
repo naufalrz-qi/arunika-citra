@@ -130,8 +130,8 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
     }
     val chip = Modifier.background(Citra.Base.copy(alpha = 0.88f), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
     if (s.videosNow > SMOOTH_VIDEO_LIMIT) Text(
-        "${s.videosNow} video bersamaan, preview bisa tersendat", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium, color = Citra.Alert,
+        "${s.videosNow} videos at once, preview may stutter", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium, color = Citra.Alert,
     )
-    if (s.panel == Panel.CHROMA) Text("Simulasi, hanya untuk klip Layar hijau", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium)
-    if (s.duration == 0L) Text("Ketuk Impor untuk\nmenambah klip pertama", textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+    if (s.panel == Panel.CHROMA) Text("Simulated, Green screen clip only", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).then(chip), style = MaterialTheme.typography.labelMedium)
+    if (s.duration == 0L) Text("Tap Import to add\nyour first clip", textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
 }

@@ -2,16 +2,17 @@
 
 Prototype editor video untuk Android. Tampilan dan logika editnya sudah bisa dicoba, tetapi **mesin videonya belum ada**: aplikasi ini belum membaca video asli dan belum membuat file hasil.
 
-Nama dan ID aplikasinya masih sementara.
+Nama dan ID aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 ## Yang sudah bisa dicoba
 
 - **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi, marker, layer bebas, dan snap
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna, dengan 5 kurva jadi dan grafik yang bisa digeser
-- **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri
-- **Warna**: brightness, contrast, saturation, temperature, adjustment layer, terapkan ke semua, serta salin dan tempel
+- **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
+- **Warna**: brightness, contrast, saturation, temperature, hue, HSL untuk 8 kelompok warna, adjustment layer, terapkan ke semua, serta salin dan tempel
 - **Mask**: persegi, elips, garis pembagi, dan mask dari teks atau layer lain
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri
+- **Ukuran kanvas** bebas dalam piksel atau rasio, dan bisa diganti di tengah jalan
 - **Undo dan redo** 100 langkah
 
 ## Yang masih simulasi
@@ -21,7 +22,7 @@ Nama dan ID aplikasinya masih sementara.
 | Klip video dan musik | Klip contoh yang digambar aplikasi. Gambar dan font bisa diambil dari HP |
 | Suara | Tidak diputar. Volume dan fade terlihat di gelombangnya |
 | Proxy dan export | Hanya menampilkan kemajuan. Tidak ada file yang dibuat |
-| Chroma key | Hanya bekerja di klip contoh Layar hijau |
+| Chroma key | Hanya bekerja di klip contoh Green screen |
 | Penyimpanan proyek | Belum ada. Proyek kembali ke contoh saat aplikasi ditutup |
 
 Aplikasi ini tidak meminta izin apa pun dan tidak memakai internet.

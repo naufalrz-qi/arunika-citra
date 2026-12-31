@@ -187,7 +187,7 @@ private fun TrackRow(height: Dp, content: @Composable () -> Unit) = Box(Modifier
 @Composable
 private fun EmptyTrack(scale: Scale) = Box(
     Modifier.offset { IntOffset(scale.x(0).roundToInt(), 0) }.fillMaxHeight().width(260.dp).background(Citra.Raised, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp), Alignment.CenterStart,
-) { Text("Track utama masih kosong", style = MaterialTheme.typography.labelMedium, color = Citra.Dim) }
+) { Text("Main track is empty", style = MaterialTheme.typography.labelMedium, color = Citra.Dim) }
 
 @Composable
 private fun Ruler(s: EditorState, scale: Scale) {
@@ -274,9 +274,9 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
         BlockArt(s, scale, renderer, l, media, start, length)
         // Nama tetap terlihat di tepi kiri layar selama klipnya digulir.
         Row(Modifier.offset { IntOffset((-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (l.locked) Icon(Icons.Lock, "Terkunci", Modifier.size(15.dp).padding(end = 3.dp), tint = onColor)
-            if (l.hidden) Icon(Icons.EyeOff, "Disembunyikan", Modifier.size(16.dp).padding(end = 3.dp), tint = onColor)
-            val label = l.name + (if (l.speedPercent != 100) "  ${l.speedPercent / 100f}x".replace('.', ',') else "")
+            if (l.locked) Icon(Icons.Lock, "Locked", Modifier.size(15.dp).padding(end = 3.dp), tint = onColor)
+            if (l.hidden) Icon(Icons.EyeOff, "Hidden", Modifier.size(16.dp).padding(end = 3.dp), tint = onColor)
+            val label = l.name + (if (l.speedPercent != 100) "  ${l.speedPercent / 100f}x" else "")
             if (l.type == LayerType.VIDEO || l.type == LayerType.IMAGE || l.type == LayerType.AUDIO) {
                 if (scale.px(length) > 60 * scale.density) Text(
                     label, Modifier.align(Alignment.Bottom).padding(bottom = 3.dp).background(color, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
@@ -316,7 +316,7 @@ private fun TrimHandle(s: EditorState, scale: Scale, l: Layer, at: Long, left: B
     val edge by rememberUpdatedState(at)
     Box(
         Modifier.offset { IntOffset((scale.x(at) - if (left) HANDLE.toPx() else 0f).roundToInt(), 0) }.width(HANDLE).fillMaxHeight()
-            .semantics { contentDescription = if (left) "Tarik awal ${l.name}" else "Tarik akhir ${l.name}" }
+            .semantics { contentDescription = if (left) "Drag start of ${l.name}" else "Drag end of ${l.name}" }
             .pointerInput(l.id, left) {
                 var total = 0f
                 var from = 0L
@@ -391,7 +391,7 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
     Box(
         Modifier.offset { IntOffset((scale.x(at) - 17.dp.toPx()).roundToInt(), 0) }.width(34.dp).fillMaxHeight()
             .clickable(remember { MutableInteractionSource() }, null) { s.select(left.id); s.panel = Panel.TRANSITION; s.seek(at) }
-            .semantics { contentDescription = "Transisi setelah ${left.name}" },
+            .semantics { contentDescription = "Transition after ${left.name}" },
         Alignment.Center,
     ) {
         Box(Modifier.size(22.dp).background(if (t == null) Citra.Raised else Citra.Bright, RoundedCornerShape(5.dp)).border(1.dp, Citra.OnColor, RoundedCornerShape(5.dp)), Alignment.Center) {
@@ -436,11 +436,11 @@ private fun DrawScope.waveform(scale: Scale, l: Layer, start: Long, length: Long
 
 fun typeName(t: LayerType): String = when (t) {
     LayerType.VIDEO -> "Video"
-    LayerType.IMAGE -> "Gambar"
-    LayerType.AUDIO -> "Musik"
-    LayerType.TEXT -> "Teks"
+    LayerType.IMAGE -> "Image"
+    LayerType.AUDIO -> "Music"
+    LayerType.TEXT -> "Text"
     LayerType.SHAPE -> "Shape"
-    LayerType.LINE -> "Garis"
+    LayerType.LINE -> "Line"
     LayerType.ADJUSTMENT -> "Adjustment"
     LayerType.COMPOSITION -> "Composition"
 }

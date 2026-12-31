@@ -104,17 +104,17 @@ class TimelineTest {
 
     @Test fun `file pengganti lebih pendek memendekkan klip`() {
         val e = project(listOf(clip("a", 10.0))).relink("m", Media("x", MediaType.VIDEO, "baru.mp4", "contoh:2", duration = 6 * S))
-        near(6.0, e.project.len("a")); assertTrue(e.note!!.contains("1 klip"))
+        near(6.0, e.project.len("a")); assertTrue(e.note!!.contains("1 clip"))
     }
 
     @Test fun `layer terkunci menolak diubah`() {
         val p = project(listOf(clip("a", 4.0).copy(locked = true)))
-        assertTrue(rejected { p.split(ROOT, "a", 2 * S) }.contains("terkunci"))
-        assertTrue(rejected { p.delete(ROOT, setOf("a")) }.contains("terkunci"))
+        assertTrue(rejected { p.split(ROOT, "a", 2 * S) }.contains("locked"))
+        assertTrue(rejected { p.delete(ROOT, setOf("a")) }.contains("locked"))
     }
 
     @Test fun `perkiraan ukuran export sama dengan tabel PRD`() {
-        fun mb(e: ExportPreset) = e.estimatedBytes(60 * S) / 1e6
+        fun mb(e: ExportPreset) = e.estimatedBytes(project(listOf(clip("a", 60.0)))) / 1e6
         near(114.0, mb(ExportPreset.P1080_60), 0.5); near(76.0, mb(ExportPreset.P1080_30), 0.5)
         near(39.0, mb(ExportPreset.P720_30), 0.5); near(1.4, mb(ExportPreset.AUDIO), 0.05)
         assertEquals(720 to 1280, ExportPreset.P720_30.size(project(emptyList())))
@@ -135,8 +135,8 @@ class TimelineTest {
 
     @Test fun `transisi di klip terkunci atau layer bebas ditolak`() {
         val p = project(listOf(clip("a", 4.0).copy(locked = true), clip("b", 4.0)), listOf(text("t", 0.0, 1.0)))
-        assertTrue(rejected { p.setTransition(ROOT, "a", TransitionType.SLIDE, S) }.contains("terkunci"))
-        assertTrue(rejected { p.setTransition(ROOT, "t", TransitionType.SLIDE, S) }.contains("bersebelahan"))
+        assertTrue(rejected { p.setTransition(ROOT, "a", TransitionType.SLIDE, S) }.contains("locked"))
+        assertTrue(rejected { p.setTransition(ROOT, "t", TransitionType.SLIDE, S) }.contains("side by side"))
     }
 
     @Test fun `kecepatan dibatasi 25 sampai 400 persen`() {

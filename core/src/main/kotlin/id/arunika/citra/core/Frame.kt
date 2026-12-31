@@ -66,15 +66,21 @@ enum class ExportPreset(val label: String, val shortSide: Int, val fps: Int, val
     P1080_60("1080p 60 fps", 1080, 60, 15_000_000),
     P1080_30("1080p 30 fps", 1080, 30, 10_000_000),
     P720_30("720p 30 fps", 720, 30, 5_000_000),
-    AUDIO("Audio saja", 0, 0, 0);
+    CANVAS("Canvas size", 0, 0, 10_000_000),
+    AUDIO("Audio only", 0, 0, 0);
 
     fun size(p: Project): Pair<Int, Int> {
+        if (this == CANVAS) return p.width to p.height
         val k = shortSide.toDouble() / minOf(p.width, p.height)
         fun even(v: Int) = Math.round(v * k / 2).toInt() * 2
         return even(p.width) to even(p.height)
     }
 
-    fun estimatedBytes(duration: Long): Long = (bitsPerSecond + AUDIO_BITS) / 8 * duration / SECOND
+    fun estimatedBytes(p: Project): Long {
+        // Ukuran bebas dihitung sebanding dengan jumlah pikselnya per detik terhadap 1080p 30 fps.
+        val video = if (this == CANVAS) (bitsPerSecond * (p.width.toDouble() * p.height * p.fps / (1920.0 * 1080 * 30))).toLong() else bitsPerSecond
+        return (video + AUDIO_BITS) / 8 * p.duration / SECOND
+    }
 
     private companion object { const val AUDIO_BITS = 192_000L }
 }

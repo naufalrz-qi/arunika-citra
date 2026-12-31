@@ -30,84 +30,84 @@ class FlowTest : Shots() {
     private fun touch(label: String, block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { ui.onNodeWithContentDescription(label).performTouchInput(block); ui.waitForIdle() }
 
     @Test fun `alur utama dari proyek baru sampai simulasi export`() {
-        tap("Proyek baru"); tap("16:9"); tap("60"); tap("Buat proyek")
+        tap("New project"); tap("16:9"); tap("60"); tap("Create project")
         assertEquals(1920 to 60, s.project.width to s.project.fps)
         ui.onNodeWithText("Export").assertIsNotEnabled()
-        tap("Impor"); tap("Panggung"); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
+        tap("Import"); tap("Concert"); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
         assertEquals("Proxy simulasi selesai", true, s.proxies.values.all { it >= 1f })
         assertEquals(1, s.comp.mainTrack.size)
-        s.seek(4 * SECOND); tap("Split di playhead")
+        s.seek(4 * SECOND); tap("Split at playhead")
         assertEquals(listOf(4.0, 21.0), s.comp.mainTrack.map(::len))
         s.select(s.comp.mainTrack[1].id); ui.waitForIdle()
-        tool("Kecepatan"); tap("2x"); assertEquals(200, s.comp.mainTrack[1].speedPercent); tap("Tutup panel")
-        s.select(s.comp.mainTrack[0].id); ui.waitForIdle(); tool("Transisi"); tap("Fade hitam")
-        assertEquals(TransitionType.FADE_BLACK, s.comp.transitions.single().type); tap("Tutup panel"); tap("Batal pilih")
-        tap("Teks"); ui.onNode(hasSetTextAction()).performTextInput("Halo dunia"); tap("Simpan"); tap("Tutup panel")
+        tool("Speed"); tap("2x"); assertEquals(200, s.comp.mainTrack[1].speedPercent); tap("Close panel")
+        s.select(s.comp.mainTrack[0].id); ui.waitForIdle(); tool("Transition"); tap("Fade to black")
+        assertEquals(TransitionType.FADE_BLACK, s.comp.transitions.single().type); tap("Close panel"); tap("Deselect")
+        tap("Text"); ui.onNode(hasSetTextAction()).performTextInput("Halo dunia"); tap("Save"); tap("Close panel")
         assertEquals("Halo dunia", s.selected!!.text!!.text)
-        tool("Keyframe"); tool("Opacity"); tap("Tambah keyframe"); s.seek(s.playhead + SECOND); ui.waitForIdle(); tap("Tambah keyframe")
+        tool("Keyframe"); tool("Opacity"); tap("Add keyframe"); s.seek(s.playhead + SECOND); ui.waitForIdle(); tap("Add keyframe")
         assertEquals(2, s.selected!!.keyTimes(PropGroup.OPACITY).size)
         s.seek(s.playhead - SECOND / 2); ui.waitForIdle(); tap("Ease out"); shot("40-alur-keyframe")
         assertEquals(Curve.EaseOut, s.selected!!.track(Prop.OPACITY)[0].curve)
-        tap("Tutup panel"); tap("Batal pilih"); tap("Export"); shot("41-alur-export")
-        tap("Mulai simulasi export"); ui.mainClock.advanceTimeBy(8000); ui.waitForIdle()
-        ui.onNodeWithText("Simulasi selesai").assertExists(); tap("Kembali ke editor")
+        tap("Close panel"); tap("Deselect"); tap("Export"); shot("41-alur-export")
+        tap("Start simulated export"); ui.mainClock.advanceTimeBy(8000); ui.waitForIdle()
+        ui.onNodeWithText("Simulation complete").assertExists(); tap("Back to editor")
         repeat(30) { s.undo() }; assertTrue("Undo sampai kosong", s.comp.all.isEmpty())
     }
 
     private fun reels(at: Double = 2.5) { app.open(app.projects[0]); s.seek(seconds(at)); ui.waitForIdle() }
 
     @Test fun `tarik gagang untuk trim, satu gestur satu undo`() {
-        reels(); tap("Video Pantai pagi, 5 dtk"); val before = s.project
-        touch("Tarik akhir Pantai pagi") { swipe(center, center - Offset(200f, 0f), 300) }
+        reels(); tap("Video Morning beach, 5 s"); val before = s.project
+        touch("Drag end of Morning beach") { swipe(center, center - Offset(200f, 0f), 300) }
         val now = len(s.comp.mainTrack[0]); assertTrue("Panjang $now", now in 3.0..4.5)
         assertEquals(0L, s.comp.mainTrack[0].duration(30) % s.project.frame)
         assertEquals(1, s.history.past.size); s.undo(); assertEquals(before, s.project)
-        touch("Tarik awal Pantai pagi") { swipe(center, center + Offset(150f, 0f), 300) }
+        touch("Drag start of Morning beach") { swipe(center, center + Offset(150f, 0f), 300) }
         assertTrue(s.comp.mainTrack[0].sourceIn > SECOND); assertEquals(1, s.history.past.size)
     }
 
     @Test fun `tahan lalu geser memindahkan layer dan mengurutkan klip`() {
-        reels(); val start = s.comp.layers.first { it.name == "Pagi di pantai" }.start
-        touch("Teks Pagi di pantai, 4 dtk") { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(10f, 0f)); advanceEventTime(16) }; up() }
-        assertTrue(s.comp.layers.first { it.name == "Pagi di pantai" }.start > start); assertEquals(1, s.history.past.size)
+        reels(); val start = s.comp.layers.first { it.name == "Beach morning" }.start
+        touch("Text Beach morning, 4 s") { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(10f, 0f)); advanceEventTime(16) }; up() }
+        assertTrue(s.comp.layers.first { it.name == "Beach morning" }.start > start); assertEquals(1, s.history.past.size)
         s.clearSelection(); s.seek(5 * SECOND); ui.waitForIdle()
-        touch("Video Pantai pagi, 5 dtk") { down(centerRight - Offset(60f, 0f)); advanceEventTime(700); repeat(30) { moveBy(Offset(16f, 0f)); advanceEventTime(16) }; up() }
-        assertEquals(listOf("Jalan kota", "Pantai pagi", "Kopi"), s.comp.mainTrack.map { it.name }); assertEquals(2, s.history.past.size)
+        touch("Video Morning beach, 5 s") { down(centerRight - Offset(60f, 0f)); advanceEventTime(700); repeat(30) { moveBy(Offset(16f, 0f)); advanceEventTime(16) }; up() }
+        assertEquals(listOf("City street", "Morning beach", "Coffee"), s.comp.mainTrack.map { it.name }); assertEquals(2, s.history.past.size)
     }
 
     @Test fun `geser timeline memindahkan playhead dan cubit mengubah zoom`() {
         reels(); val t = s.playhead; val z = s.zoom
-        touch("Musik Akustik pagi, 45 dtk") { swipe(Offset(500f, centerY), Offset(300f, centerY), 200) }
+        touch("Music Morning acoustic, 45 s") { swipe(Offset(500f, centerY), Offset(300f, centerY), 200) }
         assertTrue(s.playhead > t); assertNull(s.selected)
-        touch("Musik Akustik pagi, 45 dtk") { pinch(Offset(450f, 20f), Offset(300f, 20f), Offset(550f, 20f), Offset(700f, 20f), 300) }
+        touch("Music Morning acoustic, 45 s") { pinch(Offset(450f, 20f), Offset(300f, 20f), Offset(550f, 20f), Offset(700f, 20f), 300) }
         assertTrue("Zoom ${s.zoom}", s.zoom > z * 1.5f)
     }
 
     @Test fun `geser dan cubit layer di preview`() {
         reels(); val w = ui.onNodeWithContentDescription("Preview").fetchSemanticsNode().size
         touch("Preview") { click(Offset(w.width * 0.5f, w.height * 0.235f)) }
-        assertEquals("Pagi di pantai", s.selected?.name)
+        assertEquals("Beach morning", s.selected?.name)
         touch("Preview") { swipe(Offset(w.width * 0.5f, w.height * 0.24f), Offset(w.width * 0.5f, w.height * 0.6f), 300) }
         val y = s.selected!!.valueAt(Prop.Y, s.local); assertTrue("Y $y", y > 0.5f); assertEquals(1, s.history.past.size)
         touch("Preview") { pinch(center - Offset(50f, 0f), center - Offset(150f, 0f), center + Offset(50f, 0f), center + Offset(150f, 0f), 300) }
         assertTrue("Skala ${s.selected!!.scale}", s.selected!!.scale > 1.5f); assertEquals(2, s.history.past.size)
-        touch("Preview") { click(Offset(w.width * 0.5f, w.height * 0.9f)) }; assertEquals("Pantai pagi", s.selected?.name)
+        touch("Preview") { click(Offset(w.width * 0.5f, w.height * 0.9f)) }; assertEquals("Morning beach", s.selected?.name)
     }
 
     @Test fun `grafik kurva dan tanda keyframe bisa digeser`() {
-        reels(0.8); tap("Teks Pagi di pantai, 4 dtk"); s.keyGroup = PropGroup.OPACITY; s.panel = Panel.KEYFRAME; ui.waitForIdle()
-        touch("Grafik kecepatan, geser dua pegangannya") { swipe(Offset(width * 0.42f, height * 0.74f), Offset(width * 0.3f, height * 0.05f), 300) }
+        reels(0.8); tap("Text Beach morning, 4 s"); s.keyGroup = PropGroup.OPACITY; s.panel = Panel.KEYFRAME; ui.waitForIdle()
+        touch("Speed graph, drag its two handles") { swipe(Offset(width * 0.42f, height * 0.74f), Offset(width * 0.3f, height * 0.05f), 300) }
         val c = s.selected!!.track(Prop.OPACITY)[0].curve as Curve.Bezier; assertTrue("Pegangan $c", c.y1 > 1f); assertEquals(1, s.history.past.size)
-        touch("Keyframe 0,6 dtk") { swipe(center, center + Offset(90f, 0f), 300) }
+        touch("Keyframe 0.6 s") { swipe(center, center + Offset(90f, 0f), 300) }
         assertTrue(s.selected!!.keyTimes(PropGroup.OPACITY).last() > seconds(0.7)); assertEquals(2, s.history.past.size)
     }
 
     @Test fun `gabung, masuk, lalu undo mengembalikan ke timeline luar`() {
-        reels(); tap("Pilih banyak"); tap("Video Pantai pagi, 5 dtk"); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Gabungkan")
-        assertTrue(s.message!!.contains("tidak bersebelahan")); shot("42-tolak-gabung")
-        s.select(s.comp.mainTrack[2].id); s.select(s.comp.mainTrack[1].id); ui.waitForIdle(); tap("Gabungkan"); tap("Buka")
+        reels(); tap("Multi-select"); tap("Video Morning beach, 5 s"); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Group")
+        assertTrue(s.message!!.contains("next to each other")); shot("42-tolak-gabung")
+        s.select(s.comp.mainTrack[2].id); s.select(s.comp.mainTrack[1].id); ui.waitForIdle(); tap("Group"); tap("Open")
         assertEquals(2, s.path.size); assertEquals(2, s.comp.mainTrack.size)
-        tap("Impor"); tap("Composition"); ui.onAllNodes(hasText("Composition 1")).onLast().performClick(); ui.waitForIdle(); assertTrue(s.message!!.contains("dirinya sendiri")); shot("43-tolak-diri-sendiri")
+        tap("Import"); tap("Composition"); ui.onAllNodes(hasText("Composition 1")).onLast().performClick(); ui.waitForIdle(); assertTrue(s.message!!.contains("inside itself")); shot("43-tolak-diri-sendiri")
         tap("Undo"); assertEquals("Kembali ke timeline yang masih ada", 1, s.path.size); assertEquals(3, s.comp.mainTrack.size)
     }
 
@@ -118,18 +118,18 @@ class FlowTest : Shots() {
     }
 
     @Test fun `file hilang menahan export sampai diganti`() {
-        app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Mulai simulasi export").assertIsNotEnabled(); tap("Kembali")
-        tap("Pilih file"); ui.onNodeWithText("Kopi").performScrollTo(); tap("Kopi")
-        assertTrue(s.message!!.contains("lebih pendek")); tap("Export"); ui.onNodeWithText("Mulai simulasi export").assertIsEnabled()
+        app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsNotEnabled(); tap("Back")
+        tap("Choose file"); ui.onNodeWithText("Coffee").performScrollTo(); tap("Coffee")
+        assertTrue(s.message!!.contains("is shorter")); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsEnabled()
     }
 
-    @Test fun `putar berhenti di akhir`() { reels(12.5); tap("Putar"); ui.mainClock.advanceTimeBy(1500); ui.waitForIdle(); assertEquals(s.duration, s.playhead); assertTrue(!s.playing) }
+    @Test fun `putar berhenti di akhir`() { reels(12.5); tap("Play"); ui.mainClock.advanceTimeBy(1500); ui.waitForIdle(); assertEquals(s.duration, s.playhead); assertTrue(!s.playing) }
 
     @Test fun `kelola proyek dan editan tersimpan selama aplikasi terbuka`() {
         reels(); s.select(s.comp.mainTrack[0].id); s.delete(); s.clearSelection(); app.back(); ui.waitForIdle()
         assertEquals(2, app.projects[0].root.mainTrack.size)
-        tap("Menu Reels pantai"); tap("Duplikat"); assertEquals("Reels pantai salinan", app.projects[1].name)
-        tap("Menu Reels pantai salinan"); tap("Hapus"); tap("Hapus proyek"); assertEquals(3, app.projects.size)
+        tap("Menu Beach reel"); tap("Duplicate"); assertEquals("Beach reel copy", app.projects[1].name)
+        tap("Menu Beach reel copy"); tap("Delete"); tap("Delete project"); assertEquals(3, app.projects.size)
         ui.activityRule.scenario.recreate(); ui.waitForIdle(); assertEquals("Tidak hilang saat layar dibuat ulang", 2, ui.activity.app.projects[0].root.mainTrack.size)
     }
 }

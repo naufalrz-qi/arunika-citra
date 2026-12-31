@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -35,10 +37,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.AppModel
@@ -52,9 +62,11 @@ import id.arunika.citra.fitted
 import id.arunika.citra.keyGroups
 import id.arunika.citra.layerFrom
 import id.arunika.citra.render.BUILT_IN_FONTS
+import id.arunika.citra.render.HEAVIEST_FONT
 import id.arunika.citra.shapeLayer
 import id.arunika.citra.ui.*
 import id.arunika.citra.withMedia
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,7 +77,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel) = Column(Modifier.fil
     Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title(panel), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         if (panel == Panel.COLOR && l != null) KeyToggle(s, l, PropGroup.ADJUSTMENT)
-        IconAction(Icons.Check, "Tutup panel") { s.panel = null }
+        IconAction(Icons.Check, "Close panel") { s.panel = null }
     }
     // Setiap jenis panel punya posisi gulir sendiri.
     key(panel) {
@@ -76,9 +88,9 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel) = Column(Modifier.fil
                 Panel.LAYERS -> LayersPanel(s)
                 Panel.MARKER -> MarkerPanel(s)
                 else -> if (l != null) {
-                    if (l.locked) Note("Layer ini terkunci. Buka kuncinya di daftar layer untuk mengubahnya.", color = Citra.Alert)
+                    if (l.locked) Note("This layer is locked. Unlock it in the layer list to edit it.", color = Citra.Alert)
                     val animates = panel == Panel.KEYFRAME || l.keyframes.isNotEmpty() && (panel == Panel.TRANSFORM || panel == Panel.COLOR || panel == Panel.AUDIO)
-                    if (animates && !s.playheadOnSelected) Note("Playhead di luar layer ini. Geser ke dalamnya untuk mengatur keyframe.", color = Citra.Alert)
+                    if (animates && !s.playheadOnSelected) Note("The playhead is outside this layer. Move it inside to edit keyframes.", color = Citra.Alert)
                     when (panel) {
                         Panel.SPEED -> SpeedPanel(s, l)
                         Panel.TRANSITION -> TransitionPanel(s, l)
@@ -100,21 +112,21 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel) = Column(Modifier.fil
 }
 
 private fun title(p: Panel) = when (p) {
-    Panel.IMPORT -> "Impor"
-    Panel.SHAPES -> "Tambah shape"
-    Panel.SPEED -> "Kecepatan"
-    Panel.TRANSITION -> "Transisi ke klip berikutnya"
-    Panel.AUDIO -> "Suara"
-    Panel.TEXT -> "Teks"
-    Panel.SHAPE -> "Gaya shape"
-    Panel.TRANSFORM -> "Ukuran dan posisi"
+    Panel.IMPORT -> "Import"
+    Panel.SHAPES -> "Add shape"
+    Panel.SPEED -> "Speed"
+    Panel.TRANSITION -> "Transition to next clip"
+    Panel.AUDIO -> "Audio"
+    Panel.TEXT -> "Text"
+    Panel.SHAPE -> "Shape style"
+    Panel.TRANSFORM -> "Transform"
     Panel.KEYFRAME -> "Keyframe"
-    Panel.COLOR -> "Warna"
+    Panel.COLOR -> "Color"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
-    Panel.LAYERS -> "Daftar layer"
+    Panel.LAYERS -> "Layers"
     Panel.MARKER -> "Marker"
-    Panel.RELINK -> "Pilih file pengganti"
+    Panel.RELINK -> "Choose a replacement"
 }
 
 /** Menambah atau menghapus keyframe di playhead. Kuning penuh berarti ada keyframe tepat di titik ini. */
@@ -122,7 +134,7 @@ private fun title(p: Panel) = when (p) {
 fun KeyToggle(s: EditorState, l: Layer, group: PropGroup) {
     val at = l.keyAt(group, s.local, s.project.fps).takeIf { s.playheadOnSelected }
     val on = at != null
-    val label = if (on) "Hapus keyframe ${groupName(group)}" else "Tambah keyframe ${groupName(group)}"
+    val label = if (on) "Remove ${groupName(group).lowercase()} keyframe" else "Add ${groupName(group).lowercase()} keyframe"
     IconAction(if (on) Icons.KeyframeOn else Icons.Keyframe, label, Modifier.size(40.dp), enabled = s.playheadOnSelected && !l.locked, tint = if (on || l.isAnimated(group)) Citra.Sun else Citra.Dim) {
         val t = s.local
         s.editSelected { if (at != null) it.removeKey(group, at) else it.addKey(group, t) }
@@ -130,12 +142,12 @@ fun KeyToggle(s: EditorState, l: Layer, group: PropGroup) {
 }
 
 fun groupName(g: PropGroup) = when (g) {
-    PropGroup.POSITION -> "Posisi"
-    PropGroup.SIZE -> "Ukuran"
-    PropGroup.ROTATION -> "Rotasi"
+    PropGroup.POSITION -> "Position"
+    PropGroup.SIZE -> "Size"
+    PropGroup.ROTATION -> "Rotation"
     PropGroup.OPACITY -> "Opacity"
     PropGroup.VOLUME -> "Volume"
-    PropGroup.ADJUSTMENT -> "Warna"
+    PropGroup.ADJUSTMENT -> "Color"
 }
 
 /** Baris angka untuk satu properti. Nilai yang ditampilkan adalah nilai di playhead. */
@@ -156,21 +168,21 @@ private fun PropRow(
 private fun TransformPanel(s: EditorState, l: Layer) {
     if (l.type != LayerType.ADJUSTMENT) {
         ChoiceRow {
-            Choice("Tengahkan", false, enabled = s.canEdit(PropGroup.POSITION)) { val t = s.keyTime(PropGroup.POSITION); s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
+            Choice("Center", false, enabled = s.canEdit(PropGroup.POSITION)) { val t = s.keyTime(PropGroup.POSITION); s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
             val m = s.project.media(l.mediaId)
             val fits = when { m != null -> s.project.fitted(m) to s.project.fitted(m, fill = true); l.type == LayerType.COMPOSITION -> (1f to 1f) to (1f to 1f); else -> null }
             fun size(v: Pair<Float, Float>) { val t = s.keyTime(PropGroup.SIZE); s.editSelected { it.setValue(Prop.WIDTH, t, v.first).setValue(Prop.HEIGHT, t, v.second).setValue(Prop.SCALE, t, 1f) } }
-            if (fits != null) { Choice("Muat utuh", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Choice("Penuhi kanvas", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
-            Choice("Luruskan", false, enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
+            if (fits != null) { Choice("Fit", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Choice("Fill", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
+            Choice("Straighten", false, enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
         }
-        PropRow(s, l, "Skala", Prop.SCALE, 5f..300f, "%", group = PropGroup.SIZE, typeRange = 0f..1000f)
-        PropRow(s, l, "Posisi X", Prop.X, 0f..100f, "%", group = PropGroup.POSITION, typeRange = -400f..500f)
-        PropRow(s, l, "Posisi Y", Prop.Y, 0f..100f, "%", typeRange = -400f..500f)
-        PropRow(s, l, "Rotasi", Prop.ROTATION, -180f..180f, "°", 1f, PropGroup.ROTATION, -3600f..3600f)
+        PropRow(s, l, "Scale", Prop.SCALE, 5f..300f, "%", group = PropGroup.SIZE, typeRange = 0f..1000f)
+        PropRow(s, l, "Position X", Prop.X, 0f..100f, "%", group = PropGroup.POSITION, typeRange = -400f..500f)
+        PropRow(s, l, "Position Y", Prop.Y, 0f..100f, "%", typeRange = -400f..500f)
+        PropRow(s, l, "Rotation", Prop.ROTATION, -180f..180f, "°", 1f, PropGroup.ROTATION, -3600f..3600f)
     }
     PropRow(s, l, "Opacity", Prop.OPACITY, 0f..100f, "%", group = PropGroup.OPACITY)
-    if (l.type != LayerType.ADJUSTMENT) PropRow(s, l, "Lebar", Prop.WIDTH, 1f..200f, "%", typeRange = 1f..800f)
-    if (l.type != LayerType.ADJUSTMENT && l.type != LayerType.TEXT && l.type != LayerType.LINE) PropRow(s, l, "Tinggi", Prop.HEIGHT, 1f..200f, "%", typeRange = 1f..800f)
+    if (l.type != LayerType.ADJUSTMENT) PropRow(s, l, "Width", Prop.WIDTH, 1f..200f, "%", typeRange = 1f..800f)
+    if (l.type != LayerType.ADJUSTMENT && l.type != LayerType.TEXT && l.type != LayerType.LINE) PropRow(s, l, "Height", Prop.HEIGHT, 1f..200f, "%", typeRange = 1f..800f)
 }
 
 @Composable
@@ -188,11 +200,11 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val before = times.lastOrNull { it < local }
         val after = times.firstOrNull { it > local }
-        IconAction(Icons.Prev, "Keyframe sebelumnya", enabled = before != null) { s.seek(start + before!!) }
-        Choice(if (on) "Hapus keyframe" else "Tambah keyframe", false, Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked && s.playheadOnSelected) {
+        IconAction(Icons.Prev, "Previous keyframe", enabled = before != null) { s.seek(start + before!!) }
+        Choice(if (on) "Remove keyframe" else "Add keyframe", false, Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked && s.playheadOnSelected) {
             s.editSelected { if (at != null) it.removeKey(group, at) else it.addKey(group, local) }
         }
-        IconAction(Icons.Next, "Keyframe berikutnya", enabled = after != null) { s.seek(start + after!!) }
+        IconAction(Icons.Next, "Next keyframe", enabled = after != null) { s.seek(start + after!!) }
     }
     val from = all.lastOrNull { it <= (at ?: local) }
     val to = all.firstOrNull { it > (at ?: local) }
@@ -200,16 +212,16 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
         if (!s.playheadOnSelected) return
         Note(
             when {
-                times.isEmpty() -> "Tambah keyframe di sini, geser playhead, lalu ubah nilainya. Gerakan di antaranya dibuat otomatis."
-                times.size == 1 -> "Baru satu keyframe. Geser playhead, lalu tambah satu lagi untuk membuat gerakan."
-                else -> "Geser playhead ke antara dua keyframe untuk mengatur kurvanya."
+                times.isEmpty() -> "Add a keyframe here, move the playhead, then change the value. The motion in between is automatic."
+                times.size == 1 -> "Only one keyframe so far. Move the playhead and add another to create motion."
+                else -> "Move the playhead between two keyframes to edit the curve."
             },
         )
         return
     }
     val curve = l.keyframes.first { it.prop in group.props && it.time == from }.curve
     ChoiceRow {
-        for ((name, c) in listOf("Lurus" to Curve.Linear, "Ease in" to Curve.EaseIn, "Ease out" to Curve.EaseOut, "Ease in-out" to Curve.EaseInOut, "Tahan" to Curve.Hold)) {
+        for ((name, c) in listOf("Linear" to Curve.Linear, "Ease in" to Curve.EaseIn, "Ease out" to Curve.EaseOut, "Ease in-out" to Curve.EaseInOut, "Hold" to Curve.Hold)) {
             Choice(name, curve == c) { s.editSelected { it.setCurve(group, from, c) } }
         }
     }
@@ -222,40 +234,40 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
 @Composable
 private fun SpeedPanel(s: EditorState, l: Layer) {
     fun set(v: Int) = s.run { it.setSpeed(s.compId, l.id, v) }
-    ChoiceRow { for (v in listOf(25, 50, 100, 150, 200, 400)) Choice("${v / 100f}x".replace(".0x", "x").replace('.', ','), l.speedPercent == v) { set(v) } }
-    NumberRow("Kecepatan", l.speedPercent.toFloat(), 25f..400f, "%", onChange = { v -> s.live { it.setSpeed(s.compId, l.id, v.toInt()) } }, onDone = { s.done() })
-    Note("Durasi menjadi ${shortSeconds(l.duration(s.project.fps))}. Nada suara ikut berubah.")
+    ChoiceRow { for (v in listOf(25, 50, 100, 150, 200, 400)) Choice("${v / 100f}x".replace(".0x", "x"), l.speedPercent == v) { set(v) } }
+    NumberRow("Speed", l.speedPercent.toFloat(), 25f..400f, "%", onChange = { v -> s.live { it.setSpeed(s.compId, l.id, v.toInt()) } }, onDone = { s.done() })
+    Note("New length: ${shortSeconds(l.duration(s.project.fps))}. The pitch changes too.")
 }
 
 @Composable
 private fun TransitionPanel(s: EditorState, l: Layer) {
     val i = s.comp.mainTrack.indexOfFirst { it.id == l.id }
     val right = s.comp.mainTrack.getOrNull(i + 1)
-    if (right == null) return Note("Ini klip terakhir, jadi tidak ada klip berikutnya untuk disambung.")
+    if (right == null) return Note("This is the last clip, so there is no next clip to blend into.")
     val now = s.comp.transitions.find { it.leftId == l.id }
     val max = s.project.maxTransition(l, right)
     val normal = minOf(SECOND / 2, max)
     ChoiceRow {
-        for ((name, t) in listOf("Tanpa" to null, "Crossfade" to TransitionType.CROSSFADE, "Fade hitam" to TransitionType.FADE_BLACK, "Geser" to TransitionType.SLIDE)) {
+        for ((name, t) in listOf("None" to null, "Crossfade" to TransitionType.CROSSFADE, "Fade to black" to TransitionType.FADE_BLACK, "Slide" to TransitionType.SLIDE)) {
             Choice(name, now?.type == t) { s.run { it.setTransition(s.compId, l.id, t, now?.duration ?: normal) } }
         }
     }
     if (now != null) NumberRow(
-        "Durasi", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " dtk", 1,
+        "Duration", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " s", 1,
         onChange = { v -> s.live { it.setTransition(s.compId, l.id, now.type, seconds(v.toDouble())) } }, onDone = { s.done() },
     )
-    Note("Paling panjang ${shortSeconds(max)}, setengah dari klip yang lebih pendek. Durasi proyek tidak berubah.")
+    Note("Up to ${shortSeconds(max)}, half of the shorter clip. The project length stays the same.")
 }
 
 @Composable
 private fun AudioPanel(s: EditorState, l: Layer) {
-    if (s.project.media(l.mediaId)?.hasAudio == false) return Note("Klip ini tidak punya suara.")
+    if (s.project.media(l.mediaId)?.hasAudio == false) return Note("This clip has no audio.")
     PropRow(s, l, "Volume", Prop.VOLUME, 0f..200f, "%", group = PropGroup.VOLUME)
     val max = (l.duration(s.project.fps).toFloat() / SECOND / 2).coerceIn(0.2f, 10f)
     fun ticks(v: Float) = roundToFrame(seconds(v.toDouble()), s.project.fps)
-    NumberRow("Fade in", l.fadeIn.toFloat() / SECOND, 0f..max, " dtk", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeIn = ticks(v)) } }, onDone = { s.done() })
-    NumberRow("Fade out", l.fadeOut.toFloat() / SECOND, 0f..max, " dtk", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeOut = ticks(v)) } }, onDone = { s.done() })
-    Note("Prototype ini belum memutar suara. Perubahannya terlihat di gelombang pada timeline.")
+    NumberRow("Fade in", l.fadeIn.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeIn = ticks(v)) } }, onDone = { s.done() })
+    NumberRow("Fade out", l.fadeOut.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeOut = ticks(v)) } }, onDone = { s.done() })
+    Note("This prototype doesn't play audio yet. Changes show in the timeline waveform.")
 }
 
 @Composable
@@ -263,7 +275,7 @@ private fun TextPanel(app: AppModel, s: EditorState, l: Layer) {
     val t = l.text ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var writing by remember(l.id) { mutableStateOf(t.text == "Teks baru") }
+    var writing by remember(l.id) { mutableStateOf(t.text == "New text") }
     fun edit(f: (TextStyle) -> TextStyle) = s.editSelected { it.copy(text = f(it.text!!)) }
     fun live(f: (TextStyle) -> TextStyle) = s.liveSelected { it.copy(text = f(it.text!!)) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -276,27 +288,32 @@ private fun TextPanel(app: AppModel, s: EditorState, l: Layer) {
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(6.dp)).background(Citra.Control)
-            .clickable(role = Role.Button, onClickLabel = "Ubah isi teks") { writing = true }.padding(horizontal = 12.dp, vertical = 11.dp),
+            .clickable(role = Role.Button, onClickLabel = "Edit text") { writing = true }.padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(t.text, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("Ubah isi", style = MaterialTheme.typography.labelLarge, color = Citra.Sun)
+        Text("Edit", style = MaterialTheme.typography.labelLarge, color = Citra.Sun)
     }
     ChoiceRow(Modifier.padding(top = 4.dp)) {
         for (f in BUILT_IN_FONTS) FontChoice(app, f.id, f.label, t.font == f.id) { edit { it.copy(font = f.id) } }
         for (f in s.project.fonts) FontChoice(app, f.id, f.name, t.font == f.id) { edit { it.copy(font = f.id) } }
-        Choice("Font sendiri", false, icon = Icons.Plus) { picker.launch(arrayOf("*/*")) }
+        Choice("Add font", false, icon = Icons.Plus) { picker.launch(arrayOf("*/*")) }
     }
-    NumberRow("Ukuran", t.size * 1000, 10f..300f, trailing = {}, onChange = { v -> live { it.copy(size = v / 1000) } }, onDone = { s.done() })
+    ChoiceRow(Modifier.padding(top = 4.dp)) {
+        Choice("Bold", t.bold, enabled = t.font != HEAVIEST_FONT, look = SpanStyle(fontWeight = FontWeight.Black)) { edit { it.copy(bold = !it.bold) } }
+        Choice("Italic", t.italic, look = SpanStyle(fontStyle = FontStyle.Italic)) { edit { it.copy(italic = !it.italic) } }
+        Choice("Underline", t.underline, look = SpanStyle(textDecoration = TextDecoration.Underline)) { edit { it.copy(underline = !it.underline) } }
+    }
+    NumberRow("Size", t.size * 1000, 10f..300f, trailing = {}, onChange = { v -> live { it.copy(size = v / 1000) } }, onDone = { s.done() })
     Swatches(t.color) { c -> edit { it.copy(color = c!!) } }
     ChoiceRow(Modifier.padding(top = 4.dp)) {
-        for ((a, name, icon) in listOf(Triple(TextAlign.LEFT, "Kiri", Icons.AlignLeft), Triple(TextAlign.CENTER, "Tengah", Icons.AlignCenter), Triple(TextAlign.RIGHT, "Kanan", Icons.AlignRight))) {
+        for ((a, name, icon) in listOf(Triple(TextAlign.LEFT, "Left", Icons.AlignLeft), Triple(TextAlign.CENTER, "Center", Icons.AlignCenter), Triple(TextAlign.RIGHT, "Right", Icons.AlignRight))) {
             Choice(name, t.align == a, icon = icon) { edit { it.copy(align = a) } }
         }
     }
-    NumberRow("Garis tepi", t.strokeWidth * 1000, 0f..20f, trailing = {}, onChange = { v -> live { it.copy(strokeWidth = v / 1000) } }, onDone = { s.done() })
+    NumberRow("Outline", t.strokeWidth * 1000, 0f..20f, trailing = {}, onChange = { v -> live { it.copy(strokeWidth = v / 1000) } }, onDone = { s.done() })
     if (t.strokeWidth > 0) Swatches(t.strokeColor) { c -> edit { it.copy(strokeColor = c!!) } }
-    if (writing) AskDialog("Isi teks", if (t.text == "Teks baru") "" else t.text, "Simpan", singleLine = false, onDismiss = { writing = false }) { v ->
+    if (writing) AskDialog("Edit text", if (t.text == "New text") "" else t.text, "Save", singleLine = false, onDismiss = { writing = false }) { v ->
         s.editSelected { it.copy(name = v.trim().lineSequence().first().take(24), text = it.text!!.copy(text = v.trim())) }; writing = false
     }
 }
@@ -306,11 +323,11 @@ private fun FontChoice(app: AppModel, id: String, label: String, on: Boolean, on
     Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) Citra.Bright else Citra.Control).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
 ) { Text(label, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily(app.assets.typeface(id)), color = if (on) Citra.OnColor else Citra.Bright, maxLines = 1) }
 
-private val KINDS = listOf(Triple(ShapeKind.RECT, "Persegi", Icons.Rect), Triple(ShapeKind.ELLIPSE, "Elips", Icons.Ellipse), Triple(ShapeKind.TRIANGLE, "Segitiga", Icons.Triangle))
+private val KINDS = listOf(Triple(ShapeKind.RECT, "Rectangle", Icons.Rect), Triple(ShapeKind.ELLIPSE, "Ellipse", Icons.Ellipse), Triple(ShapeKind.TRIANGLE, "Triangle", Icons.Triangle))
 
 @Composable
 private fun ShapesPanel(s: EditorState) = Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), Arrangement.SpaceEvenly) {
-    for ((kind, name, icon) in KINDS + Triple(ShapeKind.LINE, "Garis", Icons.Line)) Tool(icon, name) { s.add(s.project.shapeLayer(kind, s.now), main = false, openPanel = Panel.SHAPE) }
+    for ((kind, name, icon) in KINDS + Triple(ShapeKind.LINE, "Line", Icons.Line)) Tool(icon, name) { s.add(s.project.shapeLayer(kind, s.now), main = false, openPanel = Panel.SHAPE) }
 }
 
 @Composable
@@ -320,26 +337,65 @@ private fun ShapePanel(s: EditorState, l: Layer) {
     fun edit(f: (ShapeStyle) -> ShapeStyle) = s.editSelected { it.copy(shape = f(it.shape!!)) }
     if (!line) {
         ChoiceRow { for ((kind, name, icon) in KINDS) Choice(name, g.kind == kind, icon = icon) { s.editSelected { it.copy(name = name, shape = g.copy(kind = kind)) } } }
-        Note("Warna isi"); Swatches(g.fill, allowNone = true) { c -> edit { it.copy(fill = c) } }
+        Note("Fill color"); Swatches(g.fill, allowNone = true) { c -> edit { it.copy(fill = c) } }
     }
-    NumberRow(if (line) "Tebal" else "Garis tepi", g.strokeWidth * 1000, (if (line) 1f else 0f)..80f, trailing = {}, onChange = { v -> s.liveSelected { it.copy(shape = it.shape!!.copy(strokeWidth = v / 1000)) } }, onDone = { s.done() })
+    NumberRow(if (line) "Thickness" else "Outline", g.strokeWidth * 1000, (if (line) 1f else 0f)..80f, trailing = {}, onChange = { v -> s.liveSelected { it.copy(shape = it.shape!!.copy(strokeWidth = v / 1000)) } }, onDone = { s.done() })
     if (line || g.strokeWidth > 0) Swatches(g.strokeColor) { c -> edit { it.copy(strokeColor = c!!) } }
 }
 
 @Composable
 private fun ColorPanel(s: EditorState, l: Layer) {
-    PropRow(s, l, "Brightness", Prop.BRIGHTNESS, -100f..100f, factor = 1f)
-    PropRow(s, l, "Contrast", Prop.CONTRAST, -100f..100f, factor = 1f)
-    PropRow(s, l, "Saturation", Prop.SATURATION, -100f..100f, factor = 1f)
-    PropRow(s, l, "Temperature", Prop.TEMPERATURE, -100f..100f, factor = 1f)
+    var perColor by remember { mutableStateOf(false) }
     ChoiceRow {
+        Choice("Basic", !perColor) { perColor = false }
+        Choice("HSL", perColor) { perColor = true }
+        Box(Modifier.size(10.dp))
         // Kalau klip sumber punya keyframe, yang disalin adalah nilai di playhead.
         val value = l.adjustmentAt(s.local)
-        Choice("Terapkan ke semua", false) { s.run { it.applyAdjustmentToAll(s.compId, value, l.id) }; s.message = "Warna disalin ke semua klip video dan gambar di timeline ini." }
-        Choice("Salin", false, icon = Icons.Copy) { s.clipboard = value; s.message = "Warna disalin. Pilih klip lain, lalu ketuk Tempel." }
-        Choice("Tempel", false, icon = Icons.Paste, enabled = s.clipboard != null) { s.clipboard?.let { c -> s.editSelected { it.withAdjustment(c) } } }
+        Choice("Copy", false, icon = Icons.Copy) { s.clipboard = value; s.message = "Color copied. Select another clip, then tap Paste." }
+        Choice("Paste", false, icon = Icons.Paste, enabled = s.clipboard != null) { s.clipboard?.let { c -> s.editSelected { it.withAdjustment(c) } } }
         Choice("Reset", false) { s.editSelected { it.withAdjustment(Adjustment()) } }
+        Choice("Apply to all", false) { s.run { it.applyAdjustmentToAll(s.compId, value, l.id) }; s.message = "Color copied to every video and image clip in this timeline." }
     }
+    if (perColor) BandRows(s, l) else {
+        PropRow(s, l, "Brightness", Prop.BRIGHTNESS, -100f..100f, factor = 1f)
+        PropRow(s, l, "Contrast", Prop.CONTRAST, -100f..100f, factor = 1f)
+        PropRow(s, l, "Saturation", Prop.SATURATION, -100f..100f, factor = 1f)
+        PropRow(s, l, "Temperature", Prop.TEMPERATURE, -100f..100f, factor = 1f)
+        PropRow(s, l, "Hue", Prop.HUE, -180f..180f, "°", factor = 1f)
+    }
+}
+
+private val BAND_COLORS = mapOf(
+    ColorBand.RED to 0xFFE53935, ColorBand.ORANGE to 0xFFF08A24, ColorBand.YELLOW to 0xFFEBD834, ColorBand.GREEN to 0xFF3DBB4A,
+    ColorBand.AQUA to 0xFF2EC4C4, ColorBand.BLUE to 0xFF3357E6, ColorBand.PURPLE to 0xFF8A3BE6, ColorBand.MAGENTA to 0xFFE03BDE,
+)
+
+/** HSL: pilih satu warna, lalu ganti hue-nya, hilangkan warnanya, atau ubah terangnya. */
+@Composable
+private fun BandRows(s: EditorState, l: Layer) {
+    var band by remember { mutableStateOf(ColorBand.RED) }
+    val name = band.name.lowercase().replaceFirstChar(Char::uppercase)
+    val shift = l.adjustment.bands[band] ?: BandShift()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.SpaceBetween) {
+        for ((b, color) in BAND_COLORS) Box(
+            Modifier.size(38.dp).clip(CircleShape).clickable(role = Role.RadioButton) { band = b }
+                .semantics { contentDescription = b.name.lowercase().replaceFirstChar(Char::uppercase); selected = b == band }
+                .border(2.dp, if (b == band) Citra.Bright else Color.Transparent, CircleShape).padding(5.dp).background(Color(color), CircleShape),
+            Alignment.Center,
+        ) {
+            // Titik di tengah memperlihatkan hasilnya, jadi terlihat warna mana yang sudah diubah.
+            if (b in l.adjustment.bands) Box(Modifier.size(16.dp).background(Color(l.adjustment.shiftColor(color.toInt())), CircleShape).border(1.5.dp, Citra.Raised, CircleShape))
+        }
+    }
+    @Composable fun row(label: String, value: Float, set: (Float) -> BandShift) = NumberRow(
+        label, value, -100f..100f, trailing = { Box(Modifier.size(40.dp)) }, onDone = { s.done() },
+        onChange = { v -> s.liveSelected { it.copy(adjustment = it.adjustment.withBand(band, set(v.roundToInt().toFloat()))) } },
+    )
+    row("Hue", shift.hue) { shift.copy(hue = it) }
+    row("Saturation", shift.saturation) { shift.copy(saturation = it) }
+    row("Lightness", shift.lightness) { shift.copy(lightness = it) }
+    Note("Only changes $name. Saturation -100 removes it. HSL has no keyframes.")
 }
 
 @Composable
@@ -349,45 +405,45 @@ private fun MaskPanel(s: EditorState, l: Layer) {
     val sources = s.comp.layers.filter { it.id != l.id && it.isVisual && it.type != LayerType.ADJUSTMENT && it.mask?.sourceLayerId != l.id }.sortedByDescending { it.type == LayerType.TEXT }
     fun live(f: (Mask) -> Mask) = s.liveSelected { it.copy(mask = it.mask?.let(f)) }
     ChoiceRow {
-        Choice("Tanpa", m == null) { s.editSelected { it.copy(mask = null) } }
-        for ((shape, name) in listOf(MaskShape.RECT to "Persegi", MaskShape.ELLIPSE to "Elips", MaskShape.SPLIT to "Garis pembagi")) {
+        Choice("None", m == null) { s.editSelected { it.copy(mask = null) } }
+        for ((shape, name) in listOf(MaskShape.RECT to "Rectangle", MaskShape.ELLIPSE to "Ellipse", MaskShape.SPLIT to "Split line")) {
             Choice(name, m?.shape == shape) { s.editSelected { it.copy(mask = (it.mask ?: Mask(shape)).copy(shape = shape, sourceLayerId = null)) } }
         }
-        Choice("Teks atau layer", m?.shape == MaskShape.LAYER, enabled = sources.isNotEmpty()) {
+        Choice("Text or layer", m?.shape == MaskShape.LAYER, enabled = sources.isNotEmpty()) {
             s.editSelected { it.copy(mask = Mask(MaskShape.LAYER, sources.first().id, inverted = it.mask?.inverted ?: false)) }
         }
     }
-    if (m == null) return Note(if (sources.isEmpty()) "Tambah teks atau shape dulu kalau mau memakainya sebagai mask." else "Mask menentukan bagian layer yang terlihat.")
+    if (m == null) return Note(if (sources.isEmpty()) "Add text or a shape first to use it as a mask." else "A mask sets which part of the layer is visible.")
     ChoiceRow(Modifier.padding(top = 4.dp)) {
-        Choice("Balik area", m.inverted) { s.editSelected { it.copy(mask = m.copy(inverted = !m.inverted)) } }
+        Choice("Invert", m.inverted) { s.editSelected { it.copy(mask = m.copy(inverted = !m.inverted)) } }
         if (m.shape == MaskShape.LAYER) for (x in sources) Choice(x.name, m.sourceLayerId == x.id) { s.editSelected { it.copy(mask = m.copy(sourceLayerId = x.id)) } }
     }
-    if (m.shape == MaskShape.LAYER) return Note("Layer sumber tidak ditampilkan sendiri. Pilih layernya di timeline untuk menggeser bentuk mask.")
+    if (m.shape == MaskShape.LAYER) return Note("The source layer isn't shown on its own. Select it in the timeline to move the mask.")
     @Composable
     fun row(name: String, v: Float, range: ClosedFloatingPointRange<Float>, unit: String = "%", k: Float = 100f, f: (Mask, Float) -> Mask) =
         NumberRow(name, v * k, range, unit, trailing = {}, onChange = { x -> live { f(it, x / k) } }, onDone = { s.done() })
-    row("Tepi halus", m.feather, 0f..100f) { a, v -> a.copy(feather = v) }
-    row("Posisi X", m.x, 0f..100f) { a, v -> a.copy(x = v) }
-    row("Posisi Y", m.y, 0f..100f) { a, v -> a.copy(y = v) }
+    row("Feather", m.feather, 0f..100f) { a, v -> a.copy(feather = v) }
+    row("Position X", m.x, 0f..100f) { a, v -> a.copy(x = v) }
+    row("Position Y", m.y, 0f..100f) { a, v -> a.copy(y = v) }
     if (m.shape != MaskShape.SPLIT) {
-        row("Lebar", m.width, 1f..150f) { a, v -> a.copy(width = v) }
-        row("Tinggi", m.height, 1f..150f) { a, v -> a.copy(height = v) }
+        row("Width", m.width, 1f..150f) { a, v -> a.copy(width = v) }
+        row("Height", m.height, 1f..150f) { a, v -> a.copy(height = v) }
     }
-    row("Putar", m.rotation, -180f..180f, "°", 1f) { a, v -> a.copy(rotation = v) }
+    row("Rotate", m.rotation, -180f..180f, "°", 1f) { a, v -> a.copy(rotation = v) }
 }
 
 @Composable
 private fun ChromaPanel(s: EditorState, l: Layer) {
     val k = l.chromaKey
     ChoiceRow {
-        Choice("Mati", k == null) { s.editSelected { it.copy(chromaKey = null) } }
-        for ((name, c) in listOf("Hijau" to 0xFF00B140, "Biru" to 0xFF1C4ED8)) Choice(name, k?.color == c) { s.editSelected { it.copy(chromaKey = (it.chromaKey ?: ChromaKey()).copy(color = c)) } }
+        Choice("Off", k == null) { s.editSelected { it.copy(chromaKey = null) } }
+        for ((name, c) in listOf("Green" to 0xFF00B140, "Blue" to 0xFF1C4ED8)) Choice(name, k?.color == c) { s.editSelected { it.copy(chromaKey = (it.chromaKey ?: ChromaKey()).copy(color = c)) } }
     }
     if (k != null) {
-        NumberRow("Toleransi", k.tolerance * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(tolerance = v / 100)) } }, onDone = { s.done() })
-        NumberRow("Tepi halus", k.softness * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(softness = v / 100)) } }, onDone = { s.done() })
+        NumberRow("Tolerance", k.tolerance * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(tolerance = v / 100)) } }, onDone = { s.done() })
+        NumberRow("Feather", k.softness * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(softness = v / 100)) } }, onDone = { s.done() })
     }
-    Note("Masih simulasi. Efeknya hanya terlihat di klip contoh Layar hijau, dan yang asli menunggu mesin video.")
+    Note("Simulated for now. It only affects the Green screen sample clip until the video engine is ready.")
 }
 
 @Composable
@@ -401,18 +457,18 @@ private fun LayersPanel(s: EditorState) {
         Box(Modifier.width(5.dp).height(26.dp).background(Citra.of(l.type), RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(l.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (index == null) "${typeName(l.type)} di track utama" else typeName(l.type), style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
+            Text(if (index == null) "${typeName(l.type)} on main track" else typeName(l.type), style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
         }
         if (index != null) {
-            IconAction(Icons.Up, "Naikkan ${l.name}", enabled = index < c.layers.lastIndex) { s.run { it.restack(s.compId, l.id, index + 1) } }
-            IconAction(Icons.Down, "Turunkan ${l.name}", enabled = index > 0) { s.run { it.restack(s.compId, l.id, index - 1) } }
+            IconAction(Icons.Up, "Move ${l.name} up", enabled = index < c.layers.lastIndex) { s.run { it.restack(s.compId, l.id, index + 1) } }
+            IconAction(Icons.Down, "Move ${l.name} down", enabled = index > 0) { s.run { it.restack(s.compId, l.id, index - 1) } }
         }
-        IconAction(if (l.hidden) Icons.EyeOff else Icons.Eye, if (l.hidden) "Tampilkan ${l.name}" else "Sembunyikan ${l.name}", tint = if (l.hidden) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(hidden = !it.hidden) } }
-        IconAction(if (l.locked) Icons.Lock else Icons.Unlock, if (l.locked) "Buka kunci ${l.name}" else "Kunci ${l.name}", tint = if (l.locked) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(locked = !it.locked) } }
+        IconAction(if (l.hidden) Icons.EyeOff else Icons.Eye, if (l.hidden) "Show ${l.name}" else "Hide ${l.name}", tint = if (l.hidden) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(hidden = !it.hidden) } }
+        IconAction(if (l.locked) Icons.Lock else Icons.Unlock, if (l.locked) "Unlock ${l.name}" else "Lock ${l.name}", tint = if (l.locked) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(locked = !it.locked) } }
     }
     for (i in c.layers.indices.reversed()) key(c.layers[i].id) { row(c.layers[i], i) }
     for (l in c.mainTrack) key(l.id) { row(l, null) }
-    if (c.all.isEmpty()) Note("Belum ada layer. Tambah lewat Impor, Teks, atau Shape.")
+    if (c.all.isEmpty()) Note("No layers yet. Add one with Import, Text, or Shape.")
 }
 
 @Composable
@@ -424,14 +480,14 @@ private fun MarkerPanel(s: EditorState) {
             Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(timecode(m.time, s.project.fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
         }
-        Choice("Ganti nama", false) { naming = true }
+        Choice("Rename", false) { naming = true }
     }
     Gap(4); Swatches(m.color) { c -> s.run { it.putMarker(s.compId, m.copy(color = c!!)) } }; Gap(4)
     ChoiceRow {
-        Choice("Pindah ke playhead", false, enabled = m.time != s.now) { s.run { it.putMarker(s.compId, m.copy(time = s.now)) } }
-        Choice("Hapus marker", false, icon = Icons.Trash) { s.run { it.removeMarker(s.compId, m.id) }; s.panel = null }
+        Choice("Move to playhead", false, enabled = m.time != s.now) { s.run { it.putMarker(s.compId, m.copy(time = s.now)) } }
+        Choice("Delete marker", false, icon = Icons.Trash) { s.run { it.removeMarker(s.compId, m.id) }; s.panel = null }
     }
-    if (naming) AskDialog("Nama marker", m.name, "Simpan", onDismiss = { naming = false }) { v -> s.run { it.putMarker(s.compId, m.copy(name = v.trim())) }; naming = false }
+    if (naming) AskDialog("Marker name", m.name, "Save", onDismiss = { naming = false }) { v -> s.run { it.putMarker(s.compId, m.copy(name = v.trim())) }; naming = false }
 }
 
 @Composable
@@ -454,25 +510,25 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
             } catch (e: EditRejected) { s.message = e.reason }
         }
     }
-    ChoiceRow { for ((i, name) in listOf("Video", "Gambar", "Musik", "Composition").withIndex()) Choice(name, tab == i) { tab = i } }
+    ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) Choice(name, tab == i) { tab = i } }
     if (tab < 2) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        Text("Masukkan ke", Modifier.padding(end = 4.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Dim)
-        Choice("Track utama", main) { main = true }; Choice("Layer", !main) { main = false }
+        Text("Add to", Modifier.padding(end = 4.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Dim)
+        Choice("Main track", main) { main = true }; Choice("Layer", !main) { main = false }
     }
     when (tab) {
         0 -> ChoiceRow { for (m in SAMPLE_VIDEOS) MediaCard(app, m, shortSeconds(m.duration)) { add(m) } }
         1 -> ChoiceRow {
-            IconCard(Icons.Plus, "Pilih dari HP", "") { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            IconCard(Icons.Plus, "From phone", "") { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             for (m in SAMPLE_IMAGES + s.project.media.filter { it.type == MediaType.IMAGE && SAMPLE_IMAGES.none { x -> x.id == it.id } }) MediaCard(app, m, "") { add(m) }
         }
         2 -> ChoiceRow { for (m in SAMPLE_MUSIC) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { add(m) } }
         3 -> {
             val list = s.project.compositions.filter { it.id != s.project.rootCompositionId }
-            if (list.isEmpty()) Note("Belum ada composition. Pilih beberapa klip atau layer, lalu ketuk Gabungkan.")
+            if (list.isEmpty()) Note("No compositions yet. Select clips or layers, then tap Group.")
             else ChoiceRow { for (c in list) IconCard(Icons.Group, c.name, shortSeconds(s.project.durationOf(c))) { s.insertComposition(c.id) } }
         }
     }
-    if (tab == 0) Note("Prototype ini memakai klip contoh. Impor video asli menunggu mesin video.")
+    if (tab == 0) Note("This prototype uses sample clips. Importing your own videos needs the video engine.")
 }
 
 @Composable
@@ -498,12 +554,12 @@ private fun CardLabel(name: String, detail: String) {
 @Composable
 private fun RelinkPanel(app: AppModel, s: EditorState, l: Layer) {
     val lost = s.project.media(l.mediaId) ?: return
-    Note("“${lost.name}” tidak ditemukan di lokasi asalnya. Pilih file penggantinya.")
+    Note("“${lost.name}” is no longer where it was. Choose a replacement file.")
     ChoiceRow {
         for (m in SAMPLE_VIDEOS) MediaCard(app, m, shortSeconds(m.duration)) {
             s.panel = null
             s.runEdit { it.relink(lost.id, m) }
-            if (s.message == null) s.message = "File diganti dengan ${m.name}."
+            if (s.message == null) s.message = "Replaced with ${m.name}."
         }
     }
 }

@@ -19,23 +19,23 @@ fun Project.group(compId: String, ids: Set<String>, name: String): Pair<Project,
     val main = c.mainTrack.filter { it.id in ids }
     val free = c.layers.filter { it.id in ids }
     val picked = main + free
-    if (picked.isEmpty()) throw EditRejected("Pilih klip atau layer yang mau digabung.")
-    picked.find { it.locked }?.let { throw EditRejected("“${it.name}” terkunci. Buka kuncinya dulu di daftar layer.") }
+    if (picked.isEmpty()) throw EditRejected("Select clips or layers to group.")
+    picked.find { it.locked }?.let { throw EditRejected("“${it.name}” is locked. Unlock it in the layer list first.") }
 
     val first = c.mainTrack.indexOfFirst { it.id in ids }
     if (main.isNotEmpty() && c.mainTrack.subList(first, first + main.size) != main) {
-        throw EditRejected("Klip utama yang dipilih tidak bersebelahan. Pilih klip yang berurutan, atau pindahkan dulu.")
+        throw EditRejected("The selected main clips aren't next to each other. Pick consecutive clips, or move them first.")
     }
     for (l in c.all) {
         val source = c.find(l.mask?.sourceLayerId ?: continue) ?: continue
         if (l.id in ids != source.id in ids) {
-            throw EditRejected("“${l.name}” memakai “${source.name}” sebagai mask. Pilih keduanya sekaligus.")
+            throw EditRejected("“${l.name}” uses “${source.name}” as its mask. Select both.")
         }
     }
     val from = if (main.isNotEmpty()) c.startOf(main.first().id, fps) else free.minOf { it.start }
     val to = if (main.isNotEmpty()) c.endOf(main.last().id, fps) else free.maxOf { it.start + it.duration(fps) }
     free.find { it.start < from || it.start + it.duration(fps) > to }?.let {
-        throw EditRejected("“${it.name}” keluar dari rentang klip utama yang dipilih. Geser atau pendekkan dulu.")
+        throw EditRejected("“${it.name}” extends past the selected main clips. Move or shorten it first.")
     }
     val below = picked.mapNotNull { it.compositionId }.maxOfOrNull { 1 + depthBelow(it) } ?: 0
     checkDepth(depthAbove(compId) + 1 + below)
@@ -75,14 +75,14 @@ fun Project.group(compId: String, ids: Set<String>, name: String): Pair<Project,
 }
 
 private fun checkDepth(depth: Int) {
-    if (depth > MAX_DEPTH) throw EditRejected("Composition paling dalam $MAX_DEPTH tingkat. Buka composition ini dan kurangi isinya dulu.")
+    if (depth > MAX_DEPTH) throw EditRejected("Compositions can nest up to $MAX_DEPTH levels. Open this one and flatten it first.")
 }
 
 /** Memasukkan composition yang sudah ada di proyek sebagai layer bebas di waktu [at]. */
 fun Project.insertComposition(compId: String, sourceId: String, at: Long): Pair<Project, String> {
     val source = composition(sourceId)
     if (contains(sourceId, compId)) {
-        throw EditRejected("“${source.name}” tidak bisa dimasukkan ke dalam dirinya sendiri. Buka timeline lain, lalu masukkan dari sana.")
+        throw EditRejected("“${source.name}” can't go inside itself. Open another timeline and add it from there.")
     }
     checkDepth(depthAbove(compId) + 1 + depthBelow(sourceId))
     val used = compositions.any { c -> c.all.any { it.compositionId == sourceId } }
@@ -108,7 +108,7 @@ private fun Project.cloneComposition(id: String): Pair<Project, String> {
     }
     val clone = source.copy(
         id = newId(),
-        name = "${source.name} salinan",
+        name = "${source.name} copy",
         mainTrack = source.mainTrack.map { copyOf(it) },
         layers = source.layers.map { copyOf(it) },
         transitions = source.transitions.map { it.copy(leftId = ids.getValue(it.leftId), rightId = ids.getValue(it.rightId)) },
@@ -120,7 +120,7 @@ private fun Project.cloneComposition(id: String): Pair<Project, String> {
 /** Salinan diletakkan tepat setelah aslinya. */
 fun Project.duplicate(compId: String, layerId: String): Pair<Project, String> {
     val c = composition(compId)
-    val l = c.find(layerId) ?: throw EditRejected("Layer sudah tidak ada.")
+    val l = c.find(layerId) ?: throw EditRejected("That layer no longer exists.")
     val (p, nested) = l.compositionId?.let { cloneComposition(it) } ?: (this to null)
     val copy = l.copy(id = newId(), compositionId = nested, start = l.start + l.duration(fps), locked = false)
     return if (c.isMain(layerId)) {

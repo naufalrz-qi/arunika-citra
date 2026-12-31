@@ -31,8 +31,8 @@ class CompositionTest {
     @Test fun `tahap 4 - tidak bisa masuk ke dirinya sendiri`() {
         val (g, id) = base.group(ROOT, setOf("b"), "Pembuka")
         val inner = g.root.find(id)!!.compositionId!!
-        assertTrue(rejected { g.insertComposition(inner, inner, 0) }.contains("dirinya sendiri"))
-        assertTrue(rejected { g.insertComposition(inner, ROOT, 0) }.contains("dirinya sendiri"))
+        assertTrue(rejected { g.insertComposition(inner, inner, 0) }.contains("inside itself"))
+        assertTrue(rejected { g.insertComposition(inner, ROOT, 0) }.contains("inside itself"))
         assertEquals(1, g.insertComposition(ROOT, inner, 0).first.root.layers.size)
     }
 
@@ -41,13 +41,13 @@ class CompositionTest {
         var ids = setOf("a")
         repeat(3) { val (q, id) = p.group(ROOT, ids, "T$it"); p = q; ids = setOf(id) }
         assertEquals(3, p.depthBelow(ROOT))
-        assertTrue(rejected { p.group(ROOT, ids, "T4") }.contains("3 tingkat"))
+        assertTrue(rejected { p.group(ROOT, ids, "T4") }.contains("3 levels"))
     }
 
     @Test fun `penggabungan yang ditolak menjelaskan alasannya`() {
-        assertTrue(rejected { base.group(ROOT, setOf("a", "c"), "x") }.contains("tidak bersebelahan"))
+        assertTrue(rejected { base.group(ROOT, setOf("a", "c"), "x") }.contains("next to each other"))
         val out = base.addLayer(ROOT, text("t", 1.0, 2.0))
-        assertTrue(rejected { out.group(ROOT, setOf("b", "t"), "x") }.contains("keluar dari rentang"))
+        assertTrue(rejected { out.group(ROOT, setOf("b", "t"), "x") }.contains("extends past"))
         val masked = base.addLayer(ROOT, text("t", 2.5, 1.0)).change(ROOT, "b") { it.copy(mask = Mask(MaskShape.LAYER, "t")) }
         assertTrue(rejected { masked.group(ROOT, setOf("b"), "x") }.contains("mask"))
         masked.group(ROOT, setOf("b", "t"), "x")
@@ -97,10 +97,10 @@ class CompositionTest {
     @Test fun `batas 3 tingkat juga dihitung dari dalam composition`() {
         val (p, ids) = nested()
         assertEquals(3, ids.size)
-        assertTrue(rejected { p.group(ids[2], setOf("a"), "T4") }.contains("3 tingkat"))
+        assertTrue(rejected { p.group(ids[2], setOf("a"), "T4") }.contains("3 levels"))
         val (q, one) = p.group(ROOT, setOf("b"), "Satu")
         val inner = q.root.find(one)!!.compositionId!!
-        assertTrue(rejected { q.insertComposition(ids[2], inner, 0) }.contains("3 tingkat"))
+        assertTrue(rejected { q.insertComposition(ids[2], inner, 0) }.contains("3 levels"))
         assertEquals(1, q.insertComposition(ids[1], inner, 0).first.composition(ids[1]).layers.size)
     }
 
@@ -124,6 +124,6 @@ class CompositionTest {
 
     @Test fun `layer terkunci tidak bisa digabung`() {
         val p = base.edit(ROOT) { c -> c.mapLayers { if (it.id == "b") it.copy(locked = true) else it } }
-        assertTrue(rejected { p.group(ROOT, setOf("b", "c"), "x") }.contains("terkunci"))
+        assertTrue(rejected { p.group(ROOT, setOf("b", "c"), "x") }.contains("locked"))
     }
 }

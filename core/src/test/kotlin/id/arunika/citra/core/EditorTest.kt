@@ -69,7 +69,7 @@ class EditorTest {
         val p = ten.change(ROOT, "k1") { it.copy(mask = Mask(MaskShape.LAYER, "t")) }
         assertFalse("Sumber mask tidak ditampilkan", p.itemsAt(ROOT, S).any { it.layer.id == "t" })
         val e = p.delete(ROOT, setOf("t"))
-        assertEquals(null, e.project.root.find("k1")!!.mask); assertTrue(e.note!!.contains("dilepas"))
+        assertEquals(null, e.project.root.find("k1")!!.mask); assertTrue(e.note!!.contains("was removed"))
     }
 
     @Test fun `video bersamaan dihitung sampai ke dalam composition`() {

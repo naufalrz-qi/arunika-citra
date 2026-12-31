@@ -39,7 +39,7 @@ fun CurveEditor(curve: Curve, progress: Float?, modifier: Modifier, onChange: (C
     fun toPx(x: Float, y: Float, size: Size, pad: Float) = Offset(pad + x * (size.width - 2 * pad), size.height * (HIGH - y) / (HIGH - LOW))
 
     Canvas(
-        modifier.clip(RoundedCornerShape(6.dp)).background(Citra.Surround).semantics { contentDescription = "Grafik kecepatan, geser dua pegangannya" }
+        modifier.clip(RoundedCornerShape(6.dp)).background(Citra.Surround).semantics { contentDescription = "Speed graph, drag its two handles" }
             .pointerInput(Unit) {
                 val pad = 22.dp.toPx()
                 var first = true

@@ -100,14 +100,14 @@ fun EditorScreen(app: AppModel, s: EditorState) {
 
 @Composable
 private fun TopBar(app: AppModel, s: EditorState) = Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 4.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    IconAction(Icons.Back, if (s.path.size > 1) "Keluar dari composition" else "Kembali ke daftar proyek") { if (s.path.size > 1) s.openPath(s.path.size - 2) else app.back() }
+    IconAction(Icons.Back, if (s.path.size > 1) "Leave composition" else "Back to projects") { if (s.path.size > 1) s.openPath(s.path.size - 2) else app.back() }
     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true), verticalAlignment = Alignment.CenterVertically) {
         for ((i, id) in s.path.withIndex()) {
             val here = i == s.path.lastIndex
             if (i > 0) Icon(Icons.Next, null, Modifier.size(16.dp), tint = Citra.Dim)
             Text(
                 if (i == 0) s.project.name else s.project.composition(id).name,
-                Modifier.clip(RoundedCornerShape(4.dp)).clickable(!here, onClickLabel = "Buka timeline ini") { s.openPath(i) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(4.dp)).clickable(!here, onClickLabel = "Open this timeline") { s.openPath(i) }.padding(horizontal = 4.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.labelLarge, color = if (here) Citra.Bright else Citra.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -115,7 +115,7 @@ private fun TopBar(app: AppModel, s: EditorState) = Row(Modifier.fillMaxWidth().
     IconAction(Icons.Undo, "Undo", enabled = s.history.canUndo) { s.undo() }
     IconAction(Icons.Redo, "Redo", enabled = s.history.canRedo) { s.redo() }
     // Di dalam composition tempatnya dipakai untuk jejak lokasi.
-    if (s.path.size == 1) IconAction(Icons.Gear, "Pengaturan") { s.playing = false; app.go(Screen.SETTINGS) }
+    if (s.path.size == 1) IconAction(Icons.Gear, "Settings") { s.playing = false; app.go(Screen.SETTINGS) }
     Button({ s.playing = false; app.go(Screen.EXPORT) }, enabled = s.project.duration > 0, shape = RoundedCornerShape(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) {
         Text("Export", style = MaterialTheme.typography.labelLarge)
     }
@@ -126,16 +126,16 @@ private fun Transport(s: EditorState, proxy: Float?) = Box(Modifier.fillMaxWidth
     val fps = s.project.fps
     Column(Modifier.align(Alignment.CenterStart)) {
         Text(timecode(s.now, fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Bright)
-        Text(if (proxy == null) timecode(s.duration, fps) else "Proxy ${(proxy * 100).toInt()}%, simulasi", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
+        Text(if (proxy == null) timecode(s.duration, fps) else "Proxy ${(proxy * 100).toInt()}%, simulated", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
     }
     Box(
         Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(if (s.duration > 0) Citra.Bright else Citra.Control)
-            .clickable(s.duration > 0, role = Role.Button) { s.playing = !s.playing }.semantics { contentDescription = if (s.playing) "Jeda" else "Putar" },
+            .clickable(s.duration > 0, role = Role.Button) { s.playing = !s.playing }.semantics { contentDescription = if (s.playing) "Pause" else "Play" },
         Alignment.Center,
     ) { Icon(if (s.playing) Icons.Pause else Icons.Play, null, Modifier.size(24.dp), tint = Citra.OnColor) }
     Row(Modifier.align(Alignment.CenterEnd)) {
-        IconAction(Icons.Split, "Split di playhead", enabled = s.duration > 0) { s.playing = false; s.split() }
-        IconAction(Icons.Flag, "Tambah marker") { s.playing = false; s.addMarker() }
+        IconAction(Icons.Split, "Split at playhead", enabled = s.duration > 0) { s.playing = false; s.split() }
+        IconAction(Icons.Flag, "Add marker") { s.playing = false; s.addMarker() }
     }
 }
 
@@ -144,38 +144,38 @@ private fun Tools(s: EditorState) {
     val l = s.selected
     when {
         s.multiSelect -> ToolRow {
-            Text(if (s.selection.isEmpty()) "Ketuk klip atau layer" else "${s.selection.size} dipilih", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
-            if (s.selection.isNotEmpty()) { Tool(Icons.Group, "Gabungkan") { s.group() }; Tool(Icons.Trash, "Hapus") { s.delete() } }
-            Tool(Icons.Close, "Batal") { s.clearSelection() }
+            Text(if (s.selection.isEmpty()) "Tap clips or layers" else "${s.selection.size} selected", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
+            if (s.selection.isNotEmpty()) { Tool(Icons.Group, "Group") { s.group() }; Tool(Icons.Trash, "Delete") { s.delete() } }
+            Tool(Icons.Close, "Cancel") { s.clearSelection() }
         }
         l == null -> ToolRow {
-            Tool(Icons.Plus, "Impor", Citra.Sun) { s.playing = false; s.panel = Panel.IMPORT }
-            Tool(Icons.Text, "Teks") { s.playing = false; s.add(textLayer("Teks baru", s.now), main = false, openPanel = Panel.TEXT) }
+            Tool(Icons.Plus, "Import", Citra.Sun) { s.playing = false; s.panel = Panel.IMPORT }
+            Tool(Icons.Text, "Text") { s.playing = false; s.add(textLayer("New text", s.now), main = false, openPanel = Panel.TEXT) }
             Tool(Icons.Shape, "Shape") { s.playing = false; s.panel = Panel.SHAPES }
             Tool(Icons.Color, "Adjustment") { s.playing = false; s.add(adjustmentLayer(s.now), main = false, openPanel = Panel.COLOR) }
             Tool(Icons.Layers, "Layer") { s.panel = Panel.LAYERS }
-            Tool(Icons.Select, "Pilih banyak") { s.startMultiSelect() }
+            Tool(Icons.Select, "Multi-select") { s.startMultiSelect() }
         }
         else -> ToolRow {
             fun open(p: Panel) { s.playing = false; s.panel = p }
             val media = s.project.media(l.mediaId)
-            IconAction(Icons.Close, "Batal pilih", tint = Citra.Dim) { s.clearSelection() }
-            if (media?.missing == true) Tool(Icons.Relink, "Pilih file", Citra.Alert) { open(Panel.RELINK) }
-            if (l.type == LayerType.COMPOSITION) Tool(Icons.Open, "Buka", Citra.Sun) { s.open(l.compositionId!!) }
-            if (l.text != null) Tool(Icons.Text, "Teks") { open(Panel.TEXT) }
-            if (l.shape != null) Tool(Icons.Shape, "Gaya") { open(Panel.SHAPE) }
+            IconAction(Icons.Close, "Deselect", tint = Citra.Dim) { s.clearSelection() }
+            if (media?.missing == true) Tool(Icons.Relink, "Choose file", Citra.Alert) { open(Panel.RELINK) }
+            if (l.type == LayerType.COMPOSITION) Tool(Icons.Open, "Open", Citra.Sun) { s.open(l.compositionId!!) }
+            if (l.text != null) Tool(Icons.Text, "Text") { open(Panel.TEXT) }
+            if (l.shape != null) Tool(Icons.Shape, "Style") { open(Panel.SHAPE) }
             Tool(Icons.Split, "Split") { s.playing = false; s.split() }
-            Tool(Icons.Trash, "Hapus") { s.delete() }
-            Tool(Icons.Copy, "Duplikat") { s.duplicate() }
-            if (l.hasSpeed) Tool(Icons.Speed, "Kecepatan") { open(Panel.SPEED) }
-            if (s.comp.isMain(l.id) && s.comp.mainTrack.last().id != l.id) Tool(Icons.Transition, "Transisi") { open(Panel.TRANSITION) }
-            if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Suara") { open(Panel.AUDIO) }
-            if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Ukuran") { open(Panel.TRANSFORM) }
+            Tool(Icons.Trash, "Delete") { s.delete() }
+            Tool(Icons.Copy, "Duplicate") { s.duplicate() }
+            if (l.hasSpeed) Tool(Icons.Speed, "Speed") { open(Panel.SPEED) }
+            if (s.comp.isMain(l.id) && s.comp.mainTrack.last().id != l.id) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
+            if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
+            if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }
             Tool(Icons.Keyframe, "Keyframe") { open(Panel.KEYFRAME) }
-            if (l.supports(Panel.COLOR)) Tool(Icons.Color, "Warna") { open(Panel.COLOR) }
+            if (l.supports(Panel.COLOR)) Tool(Icons.Color, "Color") { open(Panel.COLOR) }
             if (l.supports(Panel.MASK)) Tool(Icons.Mask, "Mask") { open(Panel.MASK) }
             if (l.supports(Panel.CHROMA)) Tool(Icons.Chroma, "Chroma key") { open(Panel.CHROMA) }
-            Tool(Icons.Group, "Jadikan composition") { s.group() }
+            Tool(Icons.Group, "Group") { s.group() }
         }
     }
 }

@@ -129,7 +129,7 @@ class EditorState(project: Project) {
 
     fun split() {
         val target = selected ?: comp.mainTrack.find { now >= comp.startOf(it.id, project.fps) && now < comp.endOf(it.id, project.fps) }
-        if (target == null) { message = "Pilih klip atau layer yang mau dipotong."; return }
+        if (target == null) { message = "Select a clip or layer to split."; return }
         run { it.split(compId, target.id, now) }
     }
 
@@ -141,7 +141,7 @@ class EditorState(project: Project) {
         val n = project.compositions.size
         val (p, id) = project.group(compId, selection, "Composition $n")
         history = history.commit(p); multiSelect = false; selection = setOf(id); settle()
-        message = "Digabung menjadi composition. Ketuk Buka untuk mengedit isinya."
+        message = "Grouped into a composition. Tap Open to edit it."
     }
 
     fun insertComposition(id: String) = attempt {

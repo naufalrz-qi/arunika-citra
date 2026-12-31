@@ -54,6 +54,8 @@ import id.arunika.citra.AppModel
 import id.arunika.citra.Screen
 import id.arunika.citra.core.FPS_CHOICES
 import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.canvasSize
+import id.arunika.citra.core.count
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.floorToFrame
 import id.arunika.citra.newProject
@@ -67,16 +69,16 @@ fun ratioLabel(p: Project): String = RATIOS.find { it.second == p.width to p.hei
 fun ProjectsScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Arunika Citra", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-        IconAction(Icons.Gear, "Pengaturan") { app.go(Screen.SETTINGS) }
+        IconAction(Icons.Gear, "Settings") { app.go(Screen.SETTINGS) }
     }
     if (app.projects.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp), Arrangement.Center) {
-        Text("Belum ada proyek", style = MaterialTheme.typography.titleLarge)
-        Text("Buat proyek baru, lalu masukkan video atau gambar pertamamu.", Modifier.padding(top = 6.dp), color = Citra.Dim)
+        Text("No projects yet", style = MaterialTheme.typography.titleLarge)
+        Text("Create a project, then add your first video or image.", Modifier.padding(top = 6.dp), color = Citra.Dim)
     } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
         items(app.projects, key = { it.id }) { ProjectRow(app, it, Modifier.animateItem()) }
     }
     Button({ app.go(Screen.CREATE) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp), shape = RoundedCornerShape(8.dp)) {
-        Icon(Icons.Plus, null, Modifier.size(22.dp)); Text("Proyek baru", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+        Icon(Icons.Plus, null, Modifier.size(22.dp)); Text("New project", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -84,35 +86,35 @@ fun ProjectsScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
 private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka ${p.name}") { app.open(p) }.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
+    Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { app.open(p) }.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(76.dp), Alignment.Center) { Thumbnail(app.renderer, p) }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${clock(p.duration)} dengan ${p.fps} fps, ${ratioLabel(p)}", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+                Text("${clock(p.duration)}, ${p.fps} fps, ${ratioLabel(p)}", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
                 val missing = p.missingMedia().size
-                if (missing > 0) Text("$missing file hilang", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
+                if (missing > 0) Text("${count(missing, "missing file")}", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
                 else Text(ago(p.updatedAt), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
             }
             Box {
                 IconAction(Icons.More, "Menu ${p.name}") { menu = true }
                 DropdownMenu(menu, { menu = false }, containerColor = Citra.Raised) {
-                    DropdownMenuItem({ Text("Ganti nama") }, { menu = false; dialog = "rename" })
-                    DropdownMenuItem({ Text("Duplikat") }, { menu = false; app.duplicate(p) })
-                    DropdownMenuItem({ Text("Hapus", color = Citra.Alert) }, { menu = false; dialog = "delete" })
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; dialog = "rename" })
+                    DropdownMenuItem({ Text("Duplicate") }, { menu = false; app.duplicate(p) })
+                    DropdownMenuItem({ Text("Delete", color = Citra.Alert) }, { menu = false; dialog = "delete" })
                 }
             }
         }
         TimelineMap(p, Modifier.padding(top = 12.dp, end = 12.dp))
     }
     when (dialog) {
-        "rename" -> AskDialog("Ganti nama proyek", p.name, "Simpan", onDismiss = { dialog = "" }) { app.rename(p, it); dialog = "" }
+        "rename" -> AskDialog("Rename project", p.name, "Save", onDismiss = { dialog = "" }) { app.rename(p, it); dialog = "" }
         "delete" -> AlertDialog(
             { dialog = "" }, containerColor = Citra.Raised,
-            title = { Text("Hapus “${p.name}”?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("Proyek ini tidak bisa dikembalikan. Video dan gambar aslinya tetap ada di HP.") },
-            confirmButton = { TextButton({ dialog = ""; app.delete(p) }) { Text("Hapus proyek", color = Citra.Alert) } },
-            dismissButton = { TextButton({ dialog = "" }) { Text("Batal") } },
+            title = { Text("Delete “${p.name}”?", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("This can't be undone. Your original videos and images stay on the phone.") },
+            confirmButton = { TextButton({ dialog = ""; app.delete(p) }) { Text("Delete project", color = Citra.Alert) } },
+            dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
         )
     }
 }
@@ -129,7 +131,7 @@ fun TimelineMap(p: Project, modifier: Modifier = Modifier) {
     val total = p.duration
     val rows = c.layers.filter { it.type != LayerType.AUDIO }.asReversed().take(4)
     val audio = c.layers.filter { it.type == LayerType.AUDIO }.take(1)
-    if (total == 0L) { Text("Timeline masih kosong", modifier, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim); return }
+    if (total == 0L) { Text("Timeline is empty", modifier, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim); return }
     Canvas(modifier.fillMaxWidth().height((rows.size * 6 + audio.size * 6 + (if (c.mainTrack.isEmpty()) 0 else 14)).dp).clearAndSetSemantics {}) {
         val gap = 1.5.dp.toPx()
         var y = 0f
@@ -149,42 +151,25 @@ fun TimelineMap(p: Project, modifier: Modifier = Modifier) {
 fun ScreenBar(title: String, onBack: () -> Unit) = Row(
     Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    IconAction(Icons.Back, "Kembali", onClick = onBack)
+    IconAction(Icons.Back, "Back", onClick = onBack)
     Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
 }
 
 @Composable
 fun CreateScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) {
-    var name by remember { mutableStateOf("Proyek ${app.projects.size + 1}") }
-    var ratio by remember { mutableIntStateOf(0) }
-    var w by remember { mutableStateOf("1080") }
-    var h by remember { mutableStateOf("1920") }
+    var name by remember { mutableStateOf("Project ${app.projects.size + 1}") }
+    var size by remember { mutableStateOf<Pair<Int, Int>?>(RATIOS[0].second) }
     var fps by remember { mutableIntStateOf(30) }
-    val custom = ratio == RATIOS.size
-    // Encoder video butuh ukuran genap.
-    fun side(s: String) = s.toIntOrNull()?.takeIf { it in 128..3840 && it % 2 == 0 }
-    val size = if (custom) side(w)?.let { a -> side(h)?.let { b -> a to b } } else RATIOS[ratio].second
 
-    ScreenBar("Proyek baru") { app.back() }
+    ScreenBar("New project") { app.back() }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nama proyek") }, singleLine = true)
-        Text("Rasio", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((i, r) in RATIOS.withIndex()) RatioCard(r.first, r.second.first, r.second.second, ratio == i, Modifier.weight(1f)) { ratio = i }
-            RatioCard("Bebas", side(w) ?: 1080, side(h) ?: 1920, custom, Modifier.weight(1f)) { ratio = RATIOS.size }
-        }
-        if (custom) {
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-                OutlinedTextField(w, { w = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Lebar (px)") }, singleLine = true, keyboardOptions = number, isError = side(w) == null)
-                OutlinedTextField(h, { h = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Tinggi (px)") }, singleLine = true, keyboardOptions = number, isError = side(h) == null)
-            }
-            Text("Angka genap dari 128 sampai 3840.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (size == null) Citra.Alert else Citra.Dim)
-        }
-        Text("Gambar per detik (fps)", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Project name") }, singleLine = true)
+        Text("Ratio", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
+        CanvasPicker(RATIOS[0].second) { size = it }
+        Text("Frames per second (fps)", Modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (f in FPS_CHOICES) Choice("$f", fps == f, Modifier.weight(1f)) { fps = f } }
         Text(
-            when (fps) { 24 -> "Terasa seperti film."; 25 -> "Cocok dengan kamera PAL dan siaran TV."; 30 -> "Pas untuk Reels, TikTok, dan rekaman HP."; else -> "Gerakan paling halus, tetapi lebih berat diputar." },
+            when (fps) { 24 -> "Feels like film."; 25 -> "Matches PAL cameras and TV broadcast."; 30 -> "Good for Reels, TikTok, and phone footage."; else -> "Smoothest motion, but heavier to play." },
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim,
         )
         Gap(16)
@@ -193,7 +178,32 @@ fun CreateScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) {
     Button(
         { size?.let { (a, b) -> app.create(newProject(name.trim(), a, b, fps)) } }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
         enabled = name.isNotBlank() && size != null, shape = RoundedCornerShape(8.dp),
-    ) { Text("Buat proyek", style = MaterialTheme.typography.titleMedium) }
+    ) { Text("Create project", style = MaterialTheme.typography.titleMedium) }
+}
+
+/** Rasio jadi, atau ukuran bebas dalam piksel maupun rasio. [onSize] menerima null selama isiannya belum sah. */
+@Composable
+fun CanvasPicker(initial: Pair<Int, Int>, onSize: (Pair<Int, Int>?) -> Unit) = Column {
+    var ratio by remember { mutableIntStateOf(RATIOS.indexOfFirst { it.second == initial }.let { if (it < 0) RATIOS.size else it }) }
+    var w by remember { mutableStateOf("${initial.first}") }
+    var h by remember { mutableStateOf("${initial.second}") }
+    val custom = ratio == RATIOS.size
+    val typed = canvasSize(w, h)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((i, r) in RATIOS.withIndex()) RatioCard(r.first, r.second.first, r.second.second, ratio == i, Modifier.weight(1f)) { ratio = i; onSize(r.second) }
+        RatioCard("Custom", typed?.first ?: 1080, typed?.second ?: 1920, custom, Modifier.weight(1f)) { ratio = RATIOS.size; onSize(typed) }
+    }
+    if (!custom) return@Column
+    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val number = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        fun clean(s: String) = s.filter { it.isDigit() || it in ".," }.take(6)
+        OutlinedTextField(w, { w = clean(it); onSize(canvasSize(w, h)) }, Modifier.weight(1f), label = { Text("Width") }, singleLine = true, keyboardOptions = number, isError = typed == null)
+        OutlinedTextField(h, { h = clean(it); onSize(canvasSize(w, h)) }, Modifier.weight(1f), label = { Text("Height") }, singleLine = true, keyboardOptions = number, isError = typed == null)
+    }
+    Text(
+        if (typed == null) "Use pixels from 128 to 3840, or a ratio such as 21 and 9." else "${typed.first} × ${typed.second} px. You can also type a ratio such as 21 and 9.",
+        Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (typed == null) Citra.Alert else Citra.Dim,
+    )
 }
 
 @Composable

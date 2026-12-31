@@ -144,13 +144,25 @@ data class Layer(
     val hasSpeed: Boolean get() = type == LayerType.VIDEO || type == LayerType.AUDIO || type == LayerType.COMPOSITION
 }
 
+/** Jumlah beserta bendanya, misalnya "1 clip" dan "2 clips". */
+fun count(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
+
 data class Adjustment(
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
     val temperature: Float = 0f,
+    /** Memutar semua warna di roda warna, dalam derajat. */
+    val hue: Float = 0f,
+    /** HSL per kelompok warna. Berlaku sepanjang layer dan tidak ikut keyframe. */
+    val bands: Map<ColorBand, BandShift> = emptyMap(),
 ) {
     val isNeutral: Boolean get() = this == Adjustment()
+    val shiftsColor: Boolean get() = hue != 0f || bands.isNotEmpty()
+
+    /** Kelompok yang kembali ke nol dibuang, supaya adjustment-nya kembali netral. */
+    fun withBand(band: ColorBand, shift: BandShift): Adjustment =
+        copy(bands = if (shift == BandShift()) bands - band else bands + (band to shift))
 }
 
 enum class MaskShape { RECT, ELLIPSE, SPLIT, LAYER }
@@ -181,6 +193,9 @@ data class TextStyle(
     val align: TextAlign = TextAlign.CENTER,
     val strokeWidth: Float = 0f,
     val strokeColor: Long = 0xFF000000,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
 )
 
 enum class ShapeKind { RECT, ELLIPSE, TRIANGLE, LINE }

@@ -20,14 +20,17 @@ data class BuiltInFont(val id: String, val label: String, val family: String)
 
 /** Font bawaan Android, jadi APK tidak bertambah besar. */
 val BUILT_IN_FONTS = listOf(
-    BuiltInFont("sans", "Polos", "sans-serif"),
-    BuiltInFont("tebal", "Tebal", "sans-serif-black"),
-    BuiltInFont("ramping", "Ramping", "sans-serif-condensed"),
-    BuiltInFont("serif", "Buku", "serif"),
-    BuiltInFont("mesin", "Mesin tik", "monospace"),
-    BuiltInFont("santai", "Santai", "casual"),
-    BuiltInFont("sambung", "Tulis tangan", "cursive"),
+    BuiltInFont("sans", "Sans", "sans-serif"),
+    BuiltInFont("tebal", "Heavy", "sans-serif-black"),
+    BuiltInFont("ramping", "Condensed", "sans-serif-condensed"),
+    BuiltInFont("serif", "Serif", "serif"),
+    BuiltInFont("mesin", "Mono", "monospace"),
+    BuiltInFont("santai", "Casual", "casual"),
+    BuiltInFont("sambung", "Script", "cursive"),
 )
+
+/** Font ini sudah di ketebalan paling berat, jadi tidak bisa ditebalkan lagi. */
+const val HEAVIEST_FONT = "tebal"
 
 private const val MAX_IMAGE_SIDE = 2048
 
@@ -53,9 +56,9 @@ class Assets {
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         } catch (e: Exception) {
-            throw EditRejected("“$name” tidak bisa dibaca sebagai gambar. Pilih file JPG, PNG, atau WebP.")
+            throw EditRejected("“$name” can't be read as an image. Choose a JPG, PNG, or WebP file.")
         } catch (e: OutOfMemoryError) {
-            throw EditRejected("“$name” terlalu besar untuk memori HP ini. Perkecil dulu gambarnya.")
+            throw EditRejected("“$name” is too large for this phone's memory. Make the image smaller first.")
         }
         return Media(newId(), MediaType.IMAGE, name, uri.toString(), width = bitmap.width, height = bitmap.height) to bitmap.asImageBitmap()
     }
@@ -70,7 +73,7 @@ class Assets {
         } catch (e: Exception) { null }
         if (typeface == null) {
             file.delete()
-            throw EditRejected("“$name” tidak bisa dibaca sebagai font. Pilih file TTF atau OTF.")
+            throw EditRejected("“$name” can't be read as a font. Choose a TTF or OTF file.")
         }
         val font = FontFile(newId(), name.substringBeforeLast('.'), file.path)
         typefaces[font.id] = typeface

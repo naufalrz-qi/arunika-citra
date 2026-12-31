@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -54,17 +55,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import id.arunika.citra.core.SECOND
+import id.arunika.citra.core.count
 import id.arunika.citra.core.frameTicks
 import java.util.Locale
 
-val INDONESIA: Locale = Locale.forLanguageTag("id")
-
 fun ago(time: Long, now: Long = System.currentTimeMillis()): String = ((now - time) / 60_000).let { m ->
     when {
-        m < 1 -> "Baru saja diubah"
-        m < 60 -> "Diubah $m menit lalu"
-        m < 60 * 24 -> "Diubah ${m / 60} jam lalu"
-        else -> "Diubah ${m / 60 / 24} hari lalu"
+        m < 1 -> "Edited just now"
+        m < 60 -> "Edited ${count(m.toInt(), "minute")} ago"
+        m < 60 * 24 -> "Edited ${count((m / 60).toInt(), "hour")} ago"
+        else -> "Edited ${count((m / 60 / 24).toInt(), "day")} ago"
     }
 }
 
@@ -76,9 +76,9 @@ fun timecode(t: Long, fps: Int): String {
 
 fun clock(t: Long): String = (t / SECOND).let { String.format(Locale.ROOT, "%02d:%02d", it / 60, it % 60) }
 
-fun shortSeconds(t: Long): String = String.format(INDONESIA, "%.1f", t.toDouble() / SECOND).removeSuffix(",0") + " dtk"
+fun shortSeconds(t: Long): String = String.format(Locale.US, "%.1f", t.toDouble() / SECOND).removeSuffix(".0") + " s"
 
-fun megabytes(bytes: Long): String = String.format(INDONESIA, if (bytes < 10_000_000) "%.1f MB" else "%.0f MB", bytes / 1e6)
+fun megabytes(bytes: Long): String = String.format(Locale.US, if (bytes < 10_000_000) "%.1f MB" else "%.0f MB", bytes / 1e6)
 
 @Composable
 fun IconAction(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = Citra.Bright, onClick: () -> Unit) {
@@ -107,7 +107,7 @@ fun ToolRow(content: @Composable RowScope.() -> Unit) = Row(
 )
 
 @Composable
-fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
+fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, look: SpanStyle = SpanStyle(), onClick: () -> Unit) {
     val content = if (selected) Citra.OnColor else if (enabled) Citra.Bright else Citra.Dim.copy(alpha = 0.5f)
     Row(
         modifier.clip(RoundedCornerShape(6.dp)).background(if (selected) Citra.Bright else Citra.Control)
@@ -117,7 +117,7 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, icon
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = content)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelLarge.merge(look), color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -149,8 +149,8 @@ fun NumberRow(
     var held by remember { mutableStateOf(false) }
     val done by rememberUpdatedState(onDone)
     DisposableEffect(Unit) { onDispose { if (held) done() } }
-    fun format(v: Float) = String.format(INDONESIA, "%.${decimals}f", v)
-    val shown = format(value).let { if (it.trimStart('-').all { c -> c in "0," }) it.trimStart('-') else it }
+    fun format(v: Float) = String.format(Locale.US, "%.${decimals}f", v)
+    val shown = format(value).let { if (it.trimStart('-').all { c -> c in "0." }) it.trimStart('-') else it }
     Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(84.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Bright, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Slider(
@@ -160,14 +160,14 @@ fun NumberRow(
         Text(
             "$shown$unit",
             Modifier.padding(start = 8.dp).widthIn(min = 58.dp).clip(RoundedCornerShape(6.dp))
-                .clickable(enabled, onClickLabel = "Ketik $label") { typing = true }.padding(horizontal = 6.dp, vertical = 9.dp),
+                .clickable(enabled, onClickLabel = "Enter $label") { typing = true }.padding(horizontal = 6.dp, vertical = 9.dp),
             style = MaterialTheme.typography.bodyMedium, color = if (enabled) Citra.Bright else Citra.Dim, textAlign = TextAlign.End, maxLines = 1,
         )
         trailing?.invoke()
     }
     if (typing) AskDialog(
-        "Ketik $label", shown, "Terapkan", KeyboardType.Decimal,
-        hint = "${format(typeRange.start)} sampai ${format(typeRange.endInclusive)}$unit",
+        "Enter $label", shown, "Apply", KeyboardType.Decimal,
+        hint = "${format(typeRange.start)} to ${format(typeRange.endInclusive)}$unit",
         valid = { it.replace(',', '.').toFloatOrNull()?.let { v -> v in typeRange } == true },
         onDismiss = { typing = false },
     ) { onChange(it.replace(',', '.').toFloat()); onDone(); typing = false }
@@ -192,7 +192,7 @@ fun AskDialog(
             )
         },
         confirmButton = { TextButton({ onDone(value) }, enabled = valid(value)) { Text(action) } },
-        dismissButton = { TextButton(onDismiss) { Text("Batal") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -202,10 +202,10 @@ val SWATCHES = listOf(
 
 @Composable
 fun Swatches(selected: Long?, allowNone: Boolean = false, onPick: (Long?) -> Unit) = ChoiceRow {
-    if (allowNone) Choice("Tanpa", selected == null) { onPick(null) }
+    if (allowNone) Choice("None", selected == null) { onPick(null) }
     for (c in SWATCHES) Box(
         Modifier.size(38.dp).clip(CircleShape).clickable(role = Role.RadioButton) { onPick(c) }
-            .semantics { contentDescription = "Warna ${String.format("#%06X", c and 0xFFFFFF)}"; this.selected = c == selected }
+            .semantics { contentDescription = "Color ${String.format("#%06X", c and 0xFFFFFF)}"; this.selected = c == selected }
             .border(2.dp, if (c == selected) Citra.Bright else Color.Transparent, CircleShape).padding(5.dp)
             .background(Color(c), CircleShape).border(1.dp, Citra.Dim.copy(alpha = 0.5f), CircleShape),
     )

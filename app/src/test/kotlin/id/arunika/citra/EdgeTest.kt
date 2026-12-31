@@ -20,7 +20,7 @@ import org.junit.Test
 class EdgeTest : Shots() {
     private val s get() = app.editor!!
     private fun reels(at: Double) { app.open(app.projects[0]); s.seek(seconds(at)); ui.waitForIdle() }
-    private fun name(l: Layer) = when (l.type) { LayerType.AUDIO -> "Musik"; LayerType.TEXT -> "Teks"; else -> "Video" } + " ${l.name}"
+    private fun name(l: Layer) = when (l.type) { LayerType.AUDIO -> "Music"; LayerType.TEXT -> "Text"; else -> "Video" } + " ${l.name}"
     private fun bounds(label: String) = ui.onNode(androidx.compose.ui.test.hasContentDescription(label, substring = true)).fetchSemanticsNode().boundsInRoot
     private fun frames(l: Layer) = l.duration(s.project.fps) / s.project.frame
 
@@ -49,7 +49,7 @@ class EdgeTest : Shots() {
 
     @Test fun `tahan lalu geser klip panjang dari bagian tengahnya`() {
         reels(8.0); val music = s.comp.layers.first { it.type == LayerType.AUDIO }
-        ui.onNodeWithContentDescription("Musik Akustik pagi, 45 dtk").performTouchInput { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(20f, 0f)); advanceEventTime(16) }; up() }
+        ui.onNodeWithContentDescription("Music Morning acoustic, 45 s").performTouchInput { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(20f, 0f)); advanceEventTime(16) }; up() }
         ui.waitForIdle()
         val moved = (s.comp.find(music.id)!!.start - music.start).toDouble() / SECOND
         assertEquals("Bergeser sejauh jari", 400.0 / (56 * ui.density.density), moved, 0.4)
@@ -59,7 +59,7 @@ class EdgeTest : Shots() {
         // Tanpa marker dan layer lain, jadi tidak ada titik yang sah untuk ditempeli di sekitar tepinya.
         val l = video(); s.run { it.split(s.compId, l.id, 5 * SECOND) }; s.seek(3 * SECOND); ui.waitForIdle()
         val steps0 = s.history.past.size
-        val handle = ui.onNodeWithContentDescription("Tarik akhir ${l.name}")
+        val handle = ui.onNodeWithContentDescription("Drag end of ${l.name}")
         val seen = mutableListOf<Long>()
         handle.performTouchInput { down(center) }
         repeat(24) { handle.performTouchInput { moveBy(Offset(-5f, 0f)) }; ui.waitForIdle(); seen += frames(s.comp.mainTrack[0]) }
@@ -69,8 +69,8 @@ class EdgeTest : Shots() {
     }
 
     @Test fun `tepi kanan tidak kedip saat melewati awal sebuah layer`() {
-        val l = video(); s.run { it.split(s.compId, l.id, 5 * SECOND).addLayer(s.compId, textLayer("Teks", 4 * SECOND)) }; s.seek(3 * SECOND); ui.waitForIdle()
-        val handle = ui.onNodeWithContentDescription("Tarik akhir ${l.name}")
+        val l = video(); s.run { it.split(s.compId, l.id, 5 * SECOND).addLayer(s.compId, textLayer("Text", 4 * SECOND)) }; s.seek(3 * SECOND); ui.waitForIdle()
+        val handle = ui.onNodeWithContentDescription("Drag end of ${l.name}")
         val seen = mutableListOf<Long>()
         handle.performTouchInput { down(center) }
         repeat(48) { handle.performTouchInput { moveBy(Offset(-5f, 0f)) }; ui.waitForIdle(); seen += frames(s.comp.mainTrack[0]) }
@@ -83,13 +83,13 @@ class EdgeTest : Shots() {
         val l = video(); s.run { it.split(s.compId, l.id, 10 * SECOND) }; s.seek(8 * SECOND); s.clearSelection(); ui.waitForIdle()
         val second = s.comp.mainTrack[1].id
         // Jari turun di detik 8, lalu melewati tengah klip kedua di detik 11.
-        ui.onRoot().performTouchInput { down(Offset(centerX - 60f, ui.onNodeWithContentDescription("${name(l)}, 10 dtk").fetchSemanticsNode().boundsInRoot.center.y)); advanceEventTime(700); repeat(26) { moveBy(Offset(20f, 0f)); advanceEventTime(16) }; up() }
+        ui.onRoot().performTouchInput { down(Offset(centerX - 60f, ui.onNodeWithContentDescription("${name(l)}, 10 s").fetchSemanticsNode().boundsInRoot.center.y)); advanceEventTime(700); repeat(26) { moveBy(Offset(20f, 0f)); advanceEventTime(16) }; up() }
         ui.waitForIdle(); assertEquals(listOf(second, l.id), s.comp.mainTrack.map { it.id })
     }
 
     @Test fun `panel ditutup saat slider ditahan tidak menghilangkan editan berikutnya`() {
         reels(1.0); s.select(s.comp.mainTrack[0].id); s.panel = Panel.TRANSFORM; ui.waitForIdle()
-        ui.onNodeWithContentDescription("Skala").performTouchInput { down(center); repeat(6) { moveBy(Offset(20f, 0f)) } }; ui.waitForIdle()
+        ui.onNodeWithContentDescription("Scale").performTouchInput { down(center); repeat(6) { moveBy(Offset(20f, 0f)) } }; ui.waitForIdle()
         val scale = s.selected!!.scale
         s.panel = null; ui.waitForIdle(); ui.onRoot().performTouchInput { up() }; ui.waitForIdle()
         assertEquals("Gestur tercatat walaupun panelnya hilang", 1, s.history.past.size)
@@ -105,7 +105,7 @@ class EdgeTest : Shots() {
     @Test fun `keyframe setelah ganti kecepatan bisa dipilih dan dihapus`() {
         val l = video(); val f = s.project.frame
         s.editSelected { it.addKey(PropGroup.POSITION, 0).addKey(PropGroup.POSITION, 15 * f) }; s.run { it.setSpeed(s.compId, l.id, 200) }
-        s.panel = Panel.KEYFRAME; ui.waitForIdle(); tap("Keyframe berikutnya"); tap("Hapus keyframe")
+        s.panel = Panel.KEYFRAME; ui.waitForIdle(); tap("Next keyframe"); tap("Remove keyframe")
         assertEquals(listOf(0L), s.selected!!.keyTimes(PropGroup.POSITION))
     }
 
@@ -113,18 +113,18 @@ class EdgeTest : Shots() {
         val l = video(); val f = s.project.frame
         s.editSelected { it.addKey(PropGroup.POSITION, 0).setValue(Prop.X, 3 * SECOND, 0.9f) }
         s.run { it.split(s.compId, l.id, 2 * SECOND) }; s.panel = Panel.KEYFRAME; ui.waitForIdle()
-        tap("Keyframe berikutnya"); assertEquals(2 * SECOND - f, s.local); ui.onNodeWithText("Hapus keyframe").assertIsEnabled()
+        tap("Next keyframe"); assertEquals(2 * SECOND - f, s.local); ui.onNodeWithText("Remove keyframe").assertIsEnabled()
         s.liveSelected { it.setValue(Prop.X, s.keyTime(PropGroup.POSITION), 0.2f) }; s.done()
         assertEquals("Tidak menambah keyframe kedua di frame yang sama", listOf(0L, 2 * SECOND), s.selected!!.track(Prop.X).map { it.time })
-        tap("Hapus keyframe"); assertEquals(listOf(0L), s.selected!!.keyTimes(PropGroup.POSITION))
+        tap("Remove keyframe"); assertEquals(listOf(0L), s.selected!!.keyTimes(PropGroup.POSITION))
     }
 
     @Test fun `di luar layer, keyframe dan nilai beranimasi tidak bisa diubah`() {
-        reels(10.0); s.select(s.comp.layers.first { it.name == "Pagi di pantai" }.id); s.keyGroup = PropGroup.ROTATION; s.panel = Panel.KEYFRAME; ui.waitForIdle()
-        ui.onNodeWithText("Tambah keyframe").assertIsNotEnabled(); shot("52-di-luar-layer")
+        reels(10.0); s.select(s.comp.layers.first { it.name == "Beach morning" }.id); s.keyGroup = PropGroup.ROTATION; s.panel = Panel.KEYFRAME; ui.waitForIdle()
+        ui.onNodeWithText("Add keyframe").assertIsNotEnabled(); shot("52-di-luar-layer")
         s.panel = Panel.TRANSFORM; ui.waitForIdle()
-        ui.onNodeWithContentDescription("Posisi X").assertIsNotEnabled(); ui.onNodeWithContentDescription("Skala").assertIsEnabled()
-        s.seek(2 * SECOND); ui.waitForIdle(); ui.onNodeWithContentDescription("Posisi X").assertIsEnabled()
+        ui.onNodeWithContentDescription("Position X").assertIsNotEnabled(); ui.onNodeWithContentDescription("Scale").assertIsEnabled()
+        s.seek(2 * SECOND); ui.waitForIdle(); ui.onNodeWithContentDescription("Position X").assertIsEnabled()
     }
 
     @Test fun `frame terakhir tetap terlihat di akhir proyek`() {
@@ -136,13 +136,13 @@ class EdgeTest : Shots() {
 
     @Test fun `preview berhenti saat aplikasi ditinggal`() {
         reels(1.0); ui.mainClock.autoAdvance = false
-        ui.onNodeWithContentDescription("Putar").performClick(); ui.mainClock.advanceTimeBy(500); assertTrue(s.playing)
+        ui.onNodeWithContentDescription("Play").performClick(); ui.mainClock.advanceTimeBy(500); assertTrue(s.playing)
         ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED); assertFalse(s.playing); val at = s.playhead
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED); ui.mainClock.advanceTimeBy(500); assertEquals(at, s.playhead)
     }
 
     @Test fun `petunjuk angka menampilkan desimal`() {
-        reels(5.0); s.select(s.comp.mainTrack[0].id); s.panel = Panel.TRANSITION; ui.waitForIdle(); tap("1,0 dtk")
-        ui.onNode(hasText("0,1 sampai 2,0 dtk")).assertExists()
+        reels(5.0); s.select(s.comp.mainTrack[0].id); s.panel = Panel.TRANSITION; ui.waitForIdle(); tap("1.0 s")
+        ui.onNode(hasText("0.1 to 2.0 s")).assertExists()
     }
 }

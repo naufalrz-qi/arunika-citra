@@ -68,8 +68,8 @@ fun Project.maxTransition(left: Layer, right: Layer): Long =
     floorToFrame(minOf(left.duration(fps), right.duration(fps)) / 2, fps)
 
 private fun Composition.require(id: String): Layer {
-    val l = find(id) ?: throw EditRejected("Layer sudah tidak ada.")
-    if (l.locked) throw EditRejected("“${l.name}” terkunci. Buka kuncinya dulu di daftar layer.")
+    val l = find(id) ?: throw EditRejected("That layer no longer exists.")
+    if (l.locked) throw EditRejected("“${l.name}” is locked. Unlock it in the layer list first.")
     return l
 }
 
@@ -84,11 +84,11 @@ fun Project.split(compId: String, layerId: String, at: Long): Project {
     val c = composition(compId)
     val l = c.require(layerId)
     c.all.find { it.mask?.sourceLayerId == layerId }?.let {
-        throw EditRejected("“${l.name}” dipakai sebagai mask di “${it.name}”. Potong “${it.name}” saja, atau lepas mask-nya dulu.")
+        throw EditRejected("“${l.name}” is the mask of “${it.name}”. Split “${it.name}” instead, or remove the mask first.")
     }
     val local = roundToFrame(at, fps) - c.startOf(layerId, fps)
     if (local < frame || local > l.duration(fps) - frame) {
-        throw EditRejected("Geser playhead ke tengah “${l.name}” untuk memotongnya.")
+        throw EditRejected("Move the playhead inside “${l.name}” to split it.")
     }
     val (k1, k2) = l.splitKeys(local)
     val cut = l.sourceAt(local)
@@ -115,7 +115,7 @@ fun Project.delete(compId: String, ids: Set<String>): Edit {
             layers = k.layers.filterNot { it.id in ids },
         ).mapLayers { if (it.mask?.sourceLayerId in ids) it.copy(mask = null) else it }
     }
-    return Edit(p, if (orphans.isEmpty()) null else "Mask di “${orphans.first().name}” dilepas karena layer sumbernya dihapus.")
+    return Edit(p, if (orphans.isEmpty()) null else "The mask on “${orphans.first().name}” was removed because its source layer was deleted.")
 }
 
 /** Menggeser tepi kiri sejauh [delta] di timeline. Positif berarti memendekkan. */
@@ -175,8 +175,8 @@ fun Project.setTransition(compId: String, leftId: String, type: TransitionType?,
     val c = composition(compId)
     c.require(leftId)
     val i = c.mainTrack.indexOfFirst { it.id == leftId }
-    val right = c.mainTrack.getOrNull(i + 1)?.takeIf { i >= 0 } ?: throw EditRejected("Transisi butuh dua klip utama yang bersebelahan.")
-    if (type != null && maxTransition(c.mainTrack[i], right) < frame) throw EditRejected("Klipnya terlalu pendek untuk diberi transisi.")
+    val right = c.mainTrack.getOrNull(i + 1)?.takeIf { i >= 0 } ?: throw EditRejected("A transition needs two main clips side by side.")
+    if (type != null && maxTransition(c.mainTrack[i], right) < frame) throw EditRejected("These clips are too short for a transition.")
     return edit(compId) { k ->
         val rest = k.transitions.filterNot { it.leftId == leftId }
         k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps)))
@@ -220,7 +220,7 @@ fun Project.relink(mediaId: String, new: Media): Edit {
             }
         }
     }
-    return Edit(p, if (shortened > 0) "File pengganti lebih pendek, jadi $shortened klip ikut dipendekkan." else null)
+    return Edit(p, if (shortened > 0) "The replacement is shorter. Trimmed ${count(shortened, "clip")} to fit." else null)
 }
 
 /** Menyalin [value] ke semua klip video dan gambar di timeline ini, kecuali yang terkunci. */

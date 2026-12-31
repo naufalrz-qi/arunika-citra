@@ -51,7 +51,7 @@ class AppModel : ViewModel() {
 
     fun duplicate(p: Project) {
         val now = System.currentTimeMillis()
-        val copy = p.copy(id = UUID.randomUUID().toString(), name = "${p.name} salinan", createdAt = now, updatedAt = now)
+        val copy = p.copy(id = UUID.randomUUID().toString(), name = "${p.name} copy", createdAt = now, updatedAt = now)
         projects = projects.flatMap { if (it.id == p.id) listOf(it, copy) else listOf(it) }
     }
 
