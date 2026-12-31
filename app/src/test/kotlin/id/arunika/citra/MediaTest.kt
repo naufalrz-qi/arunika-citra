@@ -10,12 +10,15 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import id.arunika.citra.core.*
 import id.arunika.citra.render.PEAKS_PER_SECOND
 import id.arunika.citra.render.STRIP_COLUMNS
 import id.arunika.citra.render.clipCache
 import id.arunika.citra.render.describe
 import id.arunika.citra.render.loudest
+import id.arunika.citra.render.needsProxy
+import id.arunika.citra.render.proxyFile
 import id.arunika.citra.render.scene
 import id.arunika.citra.render.stripFrames
 import org.junit.Assert.assertEquals
@@ -160,6 +163,17 @@ class MediaTest : Shots() {
         ShadowMediaMetadataRetriever.reset(); val again = reopened(); again.open(again.projects.first { it.id == project }); until("dibaca lagi") { !again.readingMedia }
         assertEquals(emptyList<Media>(), again.editor!!.project.missingMedia())
         assertEquals(setOf(a.uri, b.uri), again.assets.strips.keys.toSet()); assertEquals(setOf(a.uri, c.uri), again.assets.waves.keys.toSet()); assertEquals(1080, again.assets.bitmaps[b.uri]!!.width)
+    }
+
+    @Test fun `proxy yang sudah ada dipakai lagi, dan bisa dihapus dari Settings`() {
+        val f = film("besar.mp4", 5, 0, "contoh:kota"); val proxy = proxyFile(ui.activity, "$f").apply { parentFile!!.mkdirs(); writeText("proxy") }
+        app.create(newProject("Proxy", 1920, 1080, 30)); ui.waitForIdle(); choose("Video", f)
+        until("proxy lama ditemukan") { app.assets.proxies["$f"] == proxy.path }
+        assertTrue("video 720p tidak butuh proxy", s.project.media.single().needsProxy && !s.project.media.single().copy(width = 1280, height = 720).needsProxy)
+        app.go(Screen.SETTINGS); ui.waitForIdle(); ui.onNodeWithText("Delete all proxies").performScrollTo(); tap("Delete all proxies")
+        until("proxy terhapus") { !proxy.exists() }
+        assertTrue(app.assets.proxies.isEmpty()); app.back(); ui.waitForIdle()
+        assertFalse("tidak langsung dibuat lagi", "can't make a proxy" in EventLog.read(ui.activity))
     }
 
     @Test fun `file yang sama tidak dicatat dua kali`() {

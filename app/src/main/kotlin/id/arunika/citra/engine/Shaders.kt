@@ -20,7 +20,10 @@ void main() {
 }
 """
 
-/** Urutannya sama dengan Renderer: warna, mask, lalu opacity. Fungsi shift() adalah salinan Adjustment.shiftColor di core. */
+/**
+ * Urutannya sama dengan Renderer: chroma key, warna, mask, lalu opacity. Fungsi shift() dan keyed() adalah salinan
+ * Adjustment.shiftColor dan ChromaKey.keep di core. Mask nomor 4 dibaca dari lembar lain yang seukuran dengan lembar tujuan.
+ */
 fun layerShader(video: Boolean) = """#version 300 es
 ${if (video) "#extension GL_OES_EGL_image_external_essl3 : require" else ""}
 precision highp float;
@@ -28,6 +31,10 @@ uniform ${if (video) "samplerExternalOES" else "sampler2D"} uImage;
 uniform float uAlpha;
 uniform float uBlack;
 uniform vec2 uSize;
+uniform bool uKeyed;
+uniform vec3 uKey;
+uniform vec2 uKeyRange;
+uniform sampler2D uStencil;
 uniform int uMask;
 uniform vec4 uMaskBox;
 uniform vec2 uMaskTurn;
@@ -65,7 +72,17 @@ vec3 shift(vec3 c) {
     return l - s * min(l, 1.0 - l) * max(vec3(-1.0), min(min(turn - 3.0, 9.0 - turn), vec3(1.0)));
 }
 
+float keyed(vec3 c) {
+    vec3 gap = c - uKey;
+    float y = dot(gap, vec3(0.2126, 0.7152, 0.0722));
+    return smoothstep(uKeyRange.x, uKeyRange.y, length(vec2((gap.b - y) / 1.8556, (gap.r - y) / 1.5748)));
+}
+
 float mask() {
+    if (uMask == 4) {
+        float cover = texelFetch(uStencil, ivec2(gl_FragCoord.xy), 0).a;
+        return uInvert ? 1.0 - cover : cover;
+    }
     vec2 p = (vLocal - uMaskBox.xy) * uSize;
     p = vec2(p.x * uMaskTurn.x + p.y * uMaskTurn.y, p.y * uMaskTurn.x - p.x * uMaskTurn.y);
     vec2 r = max(uMaskBox.zw * uSize / 2.0, vec2(0.5));
@@ -78,6 +95,7 @@ float mask() {
 
 void main() {
     vec4 c = texture(uImage, vUv);
+    if (uKeyed && c.a > 0.0) c *= keyed(c.rgb / c.a);
     if (uAdjust && c.a > 0.0) {
         vec3 rgb = clamp(c.rgb / c.a, 0.0, 1.0);
         if (uShift) rgb = shift(rgb);

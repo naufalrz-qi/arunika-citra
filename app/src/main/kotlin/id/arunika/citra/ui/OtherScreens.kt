@@ -137,8 +137,8 @@ fun SettingsScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) 
             }
         }
         Section("Proxy") {
-            Text("A proxy is a low-resolution copy that keeps the preview smooth. Simulated in this version.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
-            Wide("Delete all proxies") { e?.proxies?.clear(); note = "Proxies deleted. They will be created again when needed." }
+            Text("A proxy is a low-resolution copy that keeps the preview smooth.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+            Wide("Delete all proxies") { app.deleteProxies(); note = "Proxies deleted. They will be created again when needed." }
             note?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         Section("Last crash") {

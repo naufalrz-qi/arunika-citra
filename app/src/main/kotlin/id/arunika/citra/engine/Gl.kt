@@ -44,6 +44,8 @@ class Gl {
         EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
             .also { check(it != null && it != EGL14.EGL_NO_SURFACE) { "eglCreateWindowSurface: ${error()}" } }
 
+    /** Kembali ke permukaan kosong, setelah layar tujuan yang lama dilepas. */
+    fun idle() = use(idle)
     fun use(surface: EGLSurface) = check(EGL14.eglMakeCurrent(display, surface, surface, context)) { "eglMakeCurrent: ${error()}" }
 
     /** Mengirim gambar ke layar atau encoder. [timeNs] adalah waktu tampilnya. */
@@ -90,6 +92,17 @@ class Program(vertex: String, fragment: String) {
     }
 
     fun use() = GLES30.glUseProgram(id)
+
+    /** Bersiap menggambar satu kotak yang memenuhi tujuan sebesar [w] x [h], tanpa efek apa pun. */
+    fun whole(w: Int, h: Int, matrix: FloatArray) {
+        use()
+        GLES30.glUniform2f(this["uCanvas"], w.toFloat(), h.toFloat()); GLES30.glUniform4f(this["uBox"], w / 2f, h / 2f, w.toFloat(), h.toFloat())
+        GLES30.glUniform2f(this["uTurn"], 1f, 0f); GLES30.glUniform1f(this["uPad"], 0f); GLES30.glUniform1f(this["uAlpha"], 1f)
+        // Dua sampler yang jenisnya berbeda tidak boleh menunjuk tempat yang sama.
+        GLES30.glUniform1i(this["uStencil"], 1)
+        GLES30.glUniformMatrix4fv(this["uTex"], 1, false, matrix, 0)
+    }
+
     operator fun get(name: String): Int = places.getOrPut(name) { GLES30.glGetUniformLocation(id, name) }
     fun release() = GLES30.glDeleteProgram(id)
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.core.Adjustment
+import id.arunika.citra.core.ChromaKey
 import id.arunika.citra.core.ColorShifter
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.Layer
@@ -54,6 +56,7 @@ import id.arunika.citra.core.TextStyle
 import id.arunika.citra.core.adjustmentAt
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
+import id.arunika.citra.core.keep
 import id.arunika.citra.core.valueAt
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -78,6 +81,7 @@ class Renderer(val assets: Assets) {
     private data class TextKey(val style: TextStyle, val width: Int, val px: Float, val font: Typeface)
     private val layouts = LruCache<TextKey, StaticLayout>(64)
     private val shifters = LruCache<Adjustment, ColorShifter>(4)
+    private val keyed = LruCache<Pair<ImageBitmap, ChromaKey>, ImageBitmap>(4)
 
     private fun layout(style: TextStyle, width: Float, px: Float): StaticLayout {
         val font = assets.typeface(style.font)
@@ -244,7 +248,7 @@ class Renderer(val assets: Assets) {
     private fun DrawScope.content(p: Project, item: DrawItem, b: Rect, canvas: Size) {
         val l = item.layer
         when (l.type) {
-            LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), b.size) }
+            LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), b.size, l.chromaKey) }
             LayerType.TEXT -> l.text?.let { text(it, b, canvas, l.valueAt(Prop.SCALE, item.local)) }
             LayerType.SHAPE, LayerType.LINE -> l.shape?.let { shape(it, b, canvas) }
             LayerType.COMPOSITION -> translate(b.left, b.top) {
@@ -256,14 +260,25 @@ class Renderer(val assets: Assets) {
         }
     }
 
-    fun DrawScope.media(m: Media?, area: Size) = clipRect(0f, 0f, area.width, area.height) {
-        val bitmap = m?.let { assets.bitmaps[it.uri] }
+    fun DrawScope.media(m: Media?, area: Size, key: ChromaKey? = null) = clipRect(0f, 0f, area.width, area.height) {
+        val bitmap = m?.let { assets.bitmaps[it.uri] }?.let { if (key == null) it else cut(it, key) }
         when {
             m == null || m.missing -> missing(m?.name ?: "", area)
             bitmap != null -> drawImage(bitmap, dstOffset = IntOffset.Zero, dstSize = IntSize(area.width.toInt() + 1, area.height.toInt() + 1))
             // Gambarnya masih dibaca dari file.
             else -> drawRect(Color(0xFF5A5A5A), size = area)
         }
+    }
+
+    /** Membuang warna latar. Gambar besar dikecilkan dulu ke [MAX_SHIFT_PIXELS], karena ini dihitung di CPU. */
+    private fun cut(image: ImageBitmap, key: ChromaKey): ImageBitmap = keyed.get(image to key) ?: run {
+        val own = image.asAndroidBitmap()
+        val k = minOf(1f, sqrt(MAX_SHIFT_PIXELS / (own.width.toFloat() * own.height)))
+        val small = Bitmap.createScaledBitmap(own, (own.width * k).toInt().coerceAtLeast(1), (own.height * k).toInt().coerceAtLeast(1), true)
+        val pixels = IntArray(small.width * small.height)
+        small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+        for (i in pixels.indices) pixels[i] = pixels[i].let { c -> ((c ushr 24) * key.keep(c)).toInt() shl 24 or (c and 0xFFFFFF) }
+        Bitmap.createBitmap(pixels, small.width, small.height, Bitmap.Config.ARGB_8888).asImageBitmap().also { keyed.put(image to key, it) }
     }
 
     /** Gambar kecil dari sekitar waktu sumber [at]. Selama belum jadi, yang dipakai gambar utama videonya. */

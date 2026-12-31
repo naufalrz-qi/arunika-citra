@@ -1,5 +1,8 @@
 package id.arunika.citra.engine
 
+import id.arunika.citra.core.RATE
+import id.arunika.citra.core.fromMicros
+import id.arunika.citra.core.toMicros
 import kotlin.math.abs
 
 /**
@@ -36,3 +39,23 @@ fun soundDelays(flashesUs: List<Long>, onsets: List<Long>): List<Long?> = flashe
 /** Nilai di bawah [share] bagian dari data, misalnya 0,95. */
 fun percentile(values: List<Long>, share: Double): Long =
     values.sorted().let { if (it.isEmpty()) 0 else it[((it.size - 1) * share).toInt()] }
+
+/** Suara yang menyimpang lebih dari ini berarti sempat terputus atau pindah speaker, jadi jamnya langsung disetel ulang. */
+private const val BREAK_NS = 50_000_000L
+
+/** Waktu timeline menurut suara yang sedang keluar, mulai [from]. Diam di sana sampai suara pertamanya benar-benar terdengar. */
+class SoundClock(private val from: Long) {
+    /** Saat sampel pertama keluar, dalam nanodetik. */
+    @Volatile private var zero = 0L
+    @Volatile var running = false; private set
+
+    /** Sampel ke-[sample] keluar pada [ns]. Selisih kecil diratakan, karena catatan Android sendiri sedikit bergoyang. */
+    fun hear(sample: Long, ns: Long) {
+        val now = ns - sample * 1_000_000_000 / RATE
+        zero = if (!running || abs(now - zero) > BREAK_NS) now else zero + (now - zero) / 4
+        running = true
+    }
+
+    fun at(ns: Long): Long = if (running) from + fromMicros((ns - zero).coerceAtLeast(0) / 1000) else from
+    fun due(t: Long): Long = zero + toMicros(t - from) * 1000
+}

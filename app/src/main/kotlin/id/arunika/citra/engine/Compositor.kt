@@ -1,18 +1,24 @@
 package id.arunika.citra.engine
 
+import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLUtils
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import id.arunika.citra.core.Adjustment
+import id.arunika.citra.core.ChromaKey
 import id.arunika.citra.core.ColorBand
 import id.arunika.citra.core.DrawItem
+import id.arunika.citra.core.KEY_REACH
+import id.arunika.citra.core.Layer
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.Mask
 import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
-import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.adjustmentAt
+import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.valueAt
 import id.arunika.citra.render.Box
@@ -20,81 +26,166 @@ import id.arunika.citra.render.Renderer
 import id.arunika.citra.render.colorMatrix
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Menumpuk semua layer satu composition di GPU. Preview dan export memakai kelas yang sama, hanya beda ukuran.
- * ponytail: composition bertumpuk, mask dari layer, dan chroma key belum digambar. Menyusul di Tahap 3 dan 4 PRD.
- */
+/** Sisi terpanjang gambar teks dan shape. Semua GPU dengan OpenGL ES 3 sanggup sebesar ini. */
+private const val MAX_PICTURE = 2048f
+private const val MAX_PICTURES = 32
+
+/** Gambar digambar ulang hanya di kelipatan dua, jadi teks yang membesar pelan tidak dibuat ulang setiap frame. */
+fun pictureScale(scale: Float): Float {
+    var k = 1f
+    while (k < scale) k *= 2
+    while (k > 1f / 64 && k / 2 >= scale) k /= 2
+    return k
+}
+
+/** Menumpuk semua layer di GPU. Preview dan export memakai kelas yang sama, hanya beda ukuran. */
 class Compositor(val width: Int, val height: Int, private val renderer: Renderer) {
-    private class Picture(val texture: Int, val pad: Float)
+    /** [pad] adalah tepi kosongnya dalam piksel kanvas, saat layernya digambar dengan ukuran [scale]. */
+    private class Picture(val texture: Int, val pad: Float, val scale: Float) { var used = 0 }
 
     private val canvas = Size(width.toFloat(), height.toFloat())
+    private val full = Box(width / 2f, height / 2f, width.toFloat(), height.toFloat(), 0f)
     private val still = Program(VERTEX, layerShader(video = false))
     private val video = Program(VERTEX, layerShader(video = true))
-    private val pages = arrayOf(Page(width, height), Page(width, height))
-    private var top = 0
+    /** Lembar yang sedang tidak dipakai. Jumlahnya hanya bertambah saat susunan composition-nya lebih dalam. */
+    private val free = ArrayDeque<Page>()
+    private var result: Page? = null
     private val pictures = HashMap<Any, Picture>()
+    private var round = 0
     private val color = FloatArray(9)
     private val bands = FloatArray(ColorBand.entries.size * 3)
 
-    /** Total waktu menunggu decoder, untuk membedakan decoder yang lambat dari GPU yang lambat. */
-    var waitedNs = 0L; private set
+    /** Hasil [draw] terakhir. Baris pertamanya ada di bawah, seperti semua texture OpenGL. */
+    val texture: Int get() = result!!.texture
 
-    fun draw(p: Project, compId: String, t: Long, videos: Map<String, VideoSource>) {
-        val items = p.itemsAt(compId, t)
-        val began = System.nanoTime()
-        for (i in items) videos[i.layer.id]?.request(i.source * 1_000 / (SECOND / 1_000))
-        for (i in items) videos[i.layer.id]?.latch()
-        waitedNs += System.nanoTime() - began
-        pages[top].bind()
-        GLES30.glClearColor(0f, 0f, 0f, 1f); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+    /** Menggambar satu frame dengan gambar video yang sedang terpasang di [videos]. Video yang belum punya gambar memakai gambar diamnya. */
+    fun draw(p: Project, compId: String, t: Long, videos: Videos) {
+        result?.let(free::add)
+        round++
         GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        for (item in items) {
-            val l = item.layer
-            val alpha = l.valueAt(Prop.OPACITY, item.local) * item.alpha
-            if (alpha <= 0f) continue
-            when (l.type) {
-                LayerType.VIDEO -> videos[l.id]?.let { quad(video, VIDEO_TEXTURE, it.texture, it.matrix, renderer.box(item, canvas), item, alpha) }
-                LayerType.TEXT, LayerType.SHAPE, LayerType.LINE, LayerType.IMAGE -> {
-                    val x = picture(p, item)
-                    val pad = x.pad * l.valueAt(Prop.SCALE, item.local)
-                    quad(still, GLES30.GL_TEXTURE_2D, x.texture, SAME, renderer.box(item, canvas), item, alpha, pad)
-                }
-                LayerType.ADJUSTMENT -> adjust(item, alpha)
-                LayerType.COMPOSITION, LayerType.AUDIO -> Unit
+        result = compose(p, compId, t, videos, "", 1f)
+        if (pictures.size > MAX_PICTURES) pictures.values.removeAll { x -> (x.used != round).also { if (it) dropTexture(x.texture) } }
+    }
+
+    private fun sheet(opacity: Float): Page = (free.removeLastOrNull() ?: Page(width, height)).also {
+        it.bind()
+        // GPU HP tidak perlu memuat isi lama kalau lembarnya dibersihkan dulu.
+        GLES30.glClearColor(0f, 0f, 0f, opacity); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+    }
+
+    /** Composition dan mask digambar lebih dulu ke lembar sendiri. Meninggalkan lembar yang belum selesai mahal di GPU HP. */
+    private fun compose(p: Project, compId: String, t: Long, videos: Videos, path: String, opacity: Float): Page {
+        val items = p.itemsAt(compId, t).filter { alpha(it) > 0f }
+        val inner = items.map { inside(p, it, videos, path) }
+        val masks = items.map { i -> i.layer.mask?.takeIf { it.shape == MaskShape.LAYER }?.let { stencil(p, compId, it, t, videos, path) } }
+        var page = sheet(opacity)
+        for ((i, item) in items.withIndex()) {
+            if (item.layer.type == LayerType.ADJUSTMENT) page = adjust(page, item, masks[i], opacity)
+            else layer(p, item, videos, path, inner[i], masks[i])
+        }
+        for (used in inner + masks) if (used != null) free.add(used)
+        return page
+    }
+
+    private fun alpha(item: DrawItem) = item.layer.valueAt(Prop.OPACITY, item.local) * item.alpha
+
+    private fun inside(p: Project, item: DrawItem, videos: Videos, path: String): Page? =
+        if (item.layer.type == LayerType.COMPOSITION) compose(p, item.layer.compositionId!!, item.source, videos, "$path${item.layer.id}/", 0f) else null
+
+    /** Layer sumber mask di posisinya sendiri. Kalau sedang tidak tampil, lembarnya kosong. */
+    private fun stencil(p: Project, compId: String, m: Mask, t: Long, videos: Videos, path: String): Page {
+        val source = m.sourceLayerId?.let { p.itemOf(compId, it, t) }?.let { it.copy(layer = it.layer.copy(mask = null)) }
+        val inner = source?.let { inside(p, it, videos, path) }
+        val page = sheet(0f)
+        if (source != null && alpha(source) > 0f) layer(p, source, videos, path, inner, null)
+        inner?.let(free::add)
+        return page
+    }
+
+    private fun layer(p: Project, item: DrawItem, videos: Videos, path: String, inner: Page?, mask: Page?) {
+        val l = item.layer
+        val b = renderer.box(item, canvas)
+        if (b.w <= 0f || b.h <= 0f) return
+        val m = p.media(l.mediaId)
+        val source = if (l.type == LayerType.VIDEO && m?.missing == false) videos[path + l.id]?.takeIf { it.filled } else null
+        val bitmap = if (m != null && !m.missing) renderer.assets.bitmaps[m.uri] else null
+        when {
+            source != null -> quad(video, VIDEO_TEXTURE, source.texture, source.matrix, b, item, alpha(item), mask)
+            inner != null -> quad(still, GLES30.GL_TEXTURE_2D, inner.texture, FLIP, b, item, alpha(item), mask)
+            bitmap != null -> quad(still, GLES30.GL_TEXTURE_2D, image(bitmap).texture, SAME, b, item, alpha(item), mask)
+            l.type == LayerType.AUDIO || l.type == LayerType.ADJUSTMENT -> Unit
+            else -> {
+                val x = picture(p, item)
+                quad(still, GLES30.GL_TEXTURE_2D, x.texture, SAME, b, item, alpha(item), mask, x.pad * l.valueAt(Prop.SCALE, item.local) / x.scale)
             }
         }
     }
 
-    /** Adjustment layer mengubah semua yang sudah digambar, jadi hasilnya ditulis ke lembar kedua. */
-    private fun adjust(item: DrawItem, alpha: Float) {
-        val from = pages[top].texture
-        top = 1 - top
-        pages[top].bind()
-        // GPU HP tidak perlu memuat isi lama kalau lembarnya dibersihkan dulu.
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        val full = Box(width / 2f, height / 2f, width.toFloat(), height.toFloat(), 0f)
-        if (alpha < 1f || item.layer.mask != null) quad(still, GLES30.GL_TEXTURE_2D, from, FLIP, full, null, 1f)
-        quad(still, GLES30.GL_TEXTURE_2D, from, FLIP, full, item, alpha)
+    /** Adjustment layer mengubah semua yang sudah digambar, jadi hasilnya ditulis ke lembar baru. */
+    private fun adjust(from: Page, item: DrawItem, mask: Page?, opacity: Float): Page {
+        val page = sheet(opacity)
+        if (alpha(item) < 1f || item.layer.mask != null) quad(still, GLES30.GL_TEXTURE_2D, from.texture, FLIP, full, null, 1f)
+        val own = item.layer.mask?.let { if (it.shape == MaskShape.LAYER) it else onCanvas(it, renderer.box(item, canvas)) }
+        quad(still, GLES30.GL_TEXTURE_2D, from.texture, FLIP, full, item.copy(layer = item.layer.copy(mask = own)), alpha(item), mask)
+        free.add(from)
+        return page
     }
 
-    /** Teks dan shape digambar sekali dengan ukuran asli, lalu dipakai terus selama isinya tidak berubah. */
+    /** Mask di dalam kotak [b], ditulis ulang relatif terhadap seluruh kanvas. */
+    private fun onCanvas(m: Mask, b: Box): Mask {
+        val angle = Math.toRadians(b.rotation.toDouble())
+        val dx = (m.x - 0.5f) * b.w
+        val dy = (m.y - 0.5f) * b.h
+        return m.copy(
+            x = (b.cx + dx * cos(angle) - dy * sin(angle)).toFloat() / width, y = (b.cy + dx * sin(angle) + dy * cos(angle)).toFloat() / height,
+            width = m.width * b.w / width, height = m.height * b.h / height, rotation = m.rotation + b.rotation, feather = m.feather * min(b.w, b.h) / min(width, height),
+        )
+    }
+
+    private fun kept(key: Any, make: () -> Picture): Picture = pictures.getOrPut(key, make).also { it.used = round }
+
+    /** Gambar dari HP dikirim ke GPU sekali, beserta versi kecilnya supaya tidak bergerigi saat diperkecil. */
+    private fun image(bitmap: ImageBitmap): Picture = kept(bitmap) {
+        val own = bitmap.asAndroidBitmap()
+        // Gambar 16 bit tidak bisa dibuatkan versi kecil di semua GPU.
+        val plain = if (own.config == Bitmap.Config.ARGB_8888) own else own.copy(Bitmap.Config.ARGB_8888, false)
+        val texture = upload(plain)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        if (plain !== own) plain.recycle()
+        Picture(texture, 0f, 1f)
+    }
+
+    private fun upload(bitmap: Bitmap): Int = newTexture(GLES30.GL_TEXTURE_2D).also { GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0) }
+
+    /**
+     * Teks, shape, dan tanda file hilang digambar sekali, lalu dipakai terus selama isinya tidak berubah.
+     * Teks cukup dibesarkan, sedangkan tebal garis shape tidak ikut skala, jadi shape digambar ulang di setiap ukuran.
+     */
     private fun picture(p: Project, item: DrawItem): Picture {
         val l = item.layer
-        return pictures.getOrPut(listOf(l.text, l.shape, l.mediaId, l.width, l.height)) {
-            val pad = 2 + ceil((l.text?.strokeWidth ?: 0f) * height + (l.shape?.strokeWidth ?: 0f) * width).toInt()
-            val bitmap = renderer.picture(p, item.copy(layer = l.copy(scale = 1f, keyframes = emptyList())), canvas, pad)
-            val texture = newTexture(GLES30.GL_TEXTURE_2D)
-            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
-            bitmap.recycle()
-            Picture(texture, pad.toFloat())
-        }
+        val now = l.valueAt(Prop.SCALE, item.local)
+        val scale = if (l.text != null) pictureScale(now) else now
+        val flat = l.copy(scale = scale, width = l.valueAt(Prop.WIDTH, item.local), height = l.valueAt(Prop.HEIGHT, item.local), keyframes = emptyList())
+        return kept(listOf(l.text, l.text?.let { renderer.assets.typeface(it.font) }, l.shape, l.mediaId, p.media(l.mediaId)?.missing, flat.width, flat.height, scale)) { paint(p, item, flat) }
     }
 
-    private fun quad(s: Program, target: Int, texture: Int, matrix: FloatArray, b: Box, item: DrawItem?, alpha: Float, pad: Float = 0f) {
+    private fun paint(p: Project, item: DrawItem, flat: Layer): Picture {
+        val still = item.copy(layer = flat)
+        // Yang terlalu besar untuk GPU digambar di kanvas yang lebih kecil, lalu dibesarkan.
+        val k = renderer.box(still, canvas).let { min(1f, MAX_PICTURE / max(it.w, it.h)) }
+        val pad = 2 + ceil(((flat.text?.strokeWidth ?: 0f) * height * flat.scale + (flat.shape?.strokeWidth ?: 0f) * width) * k).toInt()
+        val bitmap = renderer.picture(p, still, canvas * k, pad)
+        return Picture(upload(bitmap), pad / k, flat.scale).also { bitmap.recycle() }
+    }
+
+    private fun quad(s: Program, target: Int, texture: Int, matrix: FloatArray, b: Box, item: DrawItem?, alpha: Float, stencil: Page? = null, pad: Float = 0f) {
         s.use()
+        // Kedua sampler harus selalu menunjuk tempat yang berbeda, karena jenisnya bisa berbeda.
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, stencil?.texture ?: 0); GLES30.glUniform1i(s["uStencil"], 1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(target, texture); GLES30.glUniform1i(s["uImage"], 0)
         val angle = Math.toRadians(b.rotation.toDouble())
         GLES30.glUniform2f(s["uCanvas"], width.toFloat(), height.toFloat())
@@ -104,13 +195,23 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         GLES30.glUniformMatrix4fv(s["uTex"], 1, false, matrix, 0)
         GLES30.glUniform1f(s["uAlpha"], alpha.coerceIn(0f, 1f))
         GLES30.glUniform1f(s["uBlack"], item?.black?.coerceIn(0f, 1f) ?: 0f)
+        key(s, item?.layer?.chromaKey)
         mask(s, item?.layer?.mask, b)
         color(s, item?.let { it.layer.adjustmentAt(it.local) })
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
 
+    private fun key(s: Program, k: ChromaKey?) {
+        GLES30.glUniform1i(s["uKeyed"], if (k != null) 1 else 0)
+        if (k == null) return
+        val c = k.color.toInt()
+        GLES30.glUniform3f(s["uKey"], (c shr 16 and 255) / 255f, (c shr 8 and 255) / 255f, (c and 255) / 255f)
+        val from = k.tolerance * KEY_REACH
+        GLES30.glUniform2f(s["uKeyRange"], from, from + (k.softness * KEY_REACH).coerceAtLeast(0.001f))
+    }
+
     private fun mask(s: Program, m: Mask?, b: Box) {
-        val kind = when (m?.shape) { MaskShape.RECT -> 1; MaskShape.ELLIPSE -> 2; MaskShape.SPLIT -> 3; MaskShape.LAYER, null -> 0 }
+        val kind = when (m?.shape) { MaskShape.RECT -> 1; MaskShape.ELLIPSE -> 2; MaskShape.SPLIT -> 3; MaskShape.LAYER -> 4; null -> 0 }
         GLES30.glUniform1i(s["uMask"], kind)
         if (kind == 0) return
         val angle = Math.toRadians(m!!.rotation.toDouble())
@@ -143,11 +244,11 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
     fun show(w: Int, h: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, w, h)
         GLES30.glDisable(GLES30.GL_BLEND); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        quad(still, GLES30.GL_TEXTURE_2D, pages[top].texture, FLIP, Box(width / 2f, height / 2f, width.toFloat(), height.toFloat(), 0f), null, 1f)
+        quad(still, GLES30.GL_TEXTURE_2D, texture, FLIP, full, null, 1f)
     }
 
     fun release() {
         pictures.values.forEach { dropTexture(it.texture) }
-        pages.forEach(Page::release); still.release(); video.release()
+        (free + listOfNotNull(result)).forEach(Page::release); still.release(); video.release()
     }
 }

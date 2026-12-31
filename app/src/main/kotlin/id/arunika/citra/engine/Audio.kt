@@ -4,12 +4,13 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import id.arunika.citra.core.RATE
+import id.arunika.citra.core.SoundFile
+import id.arunika.citra.core.toMicros
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
-
-const val RATE = 48_000
 
 /**
  * Encoder AAC menambahkan sampel ini di depan suara, dan MediaMuxer tidak mencatatnya di file, jadi suaranya telat 42,7 milidetik.
@@ -45,25 +46,30 @@ fun toPcm(mix: FloatArray, out: ShortArray, count: Int) {
     for (i in 0 until count) out[i] = (mix[i] * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
 }
 
-/** Suara satu file, dibaca berurutan. Posisinya mengikuti waktu di dalam file, bukan jumlah sampel yang keluar dari decoder. */
-class AudioSource(open: (MediaExtractor) -> Unit) {
-    constructor(path: String) : this({ it.setDataSource(path) })
+/** Bagian sebelum posisi awal ikut dibaca, karena beberapa sampel pertama setelah pindah posisi belum utuh. */
+private const val WARM_UP_US = 100_000L
 
+/** Suara satu file mulai waktu [from], dibaca berurutan. Posisinya mengikuti waktu di dalam file, bukan jumlah sampel yang keluar dari decoder. */
+class AudioSource(from: Long = 0, open: (MediaExtractor) -> Unit) : SoundFile {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
     private var channels: Int
-    private var rate: Int
+    private var hz: Int
     private var fed = false
     private var ended = false
     private var pcm = ShortArray(0)
     private var from = 0L
     private var count = 0
 
+    /** Laju yang tertulis di file bisa setengah dari yang sebenarnya (HE-AAC), jadi ditanyakan ke decoder dulu. */
+    override val rate: Int get() { if (count == 0 && !ended) next(); return hz }
+
     init {
         open(extractor)
         val format = extractor.pick("audio/")
-        rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        if (from > 0) extractor.seekTo((toMicros(from) - WARM_UP_US).coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        hz = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
@@ -86,7 +92,7 @@ class AudioSource(open: (MediaExtractor) -> Unit) {
             if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val f = codec.outputFormat
                 channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                hz = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val kind = if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) f.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                 check(kind == AudioFormat.ENCODING_PCM_16BIT) { "Unexpected PCM format $kind" }
             }
@@ -98,7 +104,7 @@ class AudioSource(open: (MediaExtractor) -> Unit) {
                 if (pcm.size < shorts) pcm = ShortArray(shorts)
                 data.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer().get(pcm, 0, shorts)
                 // Waktu dibulatkan ke mikrodetik, jadi selisih kecil diabaikan supaya tidak ada celah satu sampel.
-                val stated = info.presentationTimeUs * rate / 1_000_000
+                val stated = info.presentationTimeUs * hz / 1_000_000
                 val expected = from + count
                 from = if (abs(stated - expected) <= 64) expected else stated
                 count = shorts / channels
@@ -109,19 +115,16 @@ class AudioSource(open: (MediaExtractor) -> Unit) {
         return false
     }
 
-    /** Menambahkan [frames] sampel stereo mulai dari posisi [at] ke [into]. Panggil dengan [at] yang terus maju. */
-    fun mix(into: FloatArray, at: Long, frames: Int, gain: Float) {
-        check(rate == RATE) { "Only $RATE Hz audio for now" }
+    override fun read(into: FloatArray, offset: Int, at: Long, frames: Int) {
         var done = 0
         while (done < frames) {
             val want = at + done
             if (want >= from + count) { if (!next()) return; continue }
-            if (want < from) { done += minOf((from - want).toInt(), frames - done); continue }
+            if (want < from) { done += minOf(from - want, (frames - done).toLong()).toInt(); continue }
             val start = (want - from).toInt()
             val n = minOf(count - start, frames - done)
             for (i in 0 until n) for (side in 0..1) {
-                val x = pcm[(start + i) * channels + if (channels > 1) side else 0]
-                into[(done + i) * 2 + side] += x / 32768f * gain
+                into[(offset + done + i) * 2 + side] = pcm[(start + i) * channels + if (channels > 1) side else 0] / 32768f
             }
             done += n
         }
@@ -136,12 +139,12 @@ class AudioSource(open: (MediaExtractor) -> Unit) {
         while (next()) {
             alive()
             for (i in 0 until count) {
-                val at = ((from + i) * perSecond / rate).toInt()
+                val at = ((from + i) * perSecond / hz).toInt()
                 if (at in 0 until size) for (c in 0 until channels) top[at] = maxOf(top[at], abs(pcm[i * channels + c].toInt()))
             }
         }
         return ByteArray(size) { (top[it] / 128).coerceAtMost(255).toByte() }
     }
 
-    fun release() { runCatching { codec.stop() }; codec.release(); extractor.release() }
+    override fun release() { runCatching { codec.stop() }; codec.release(); extractor.release() }
 }

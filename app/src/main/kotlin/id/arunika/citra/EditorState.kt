@@ -51,7 +51,7 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     var message by mutableStateOf<String?>(null)
     var clipboard by mutableStateOf<Adjustment?>(null)
-    /** Kemajuan proxy simulasi per media, 0 sampai 1. */
+    /** Kemajuan proxy yang sedang dibuat, per media, 0 sampai 1. */
     val proxies = mutableStateMapOf<String, Float>()
 
     /** Waktu playhead dari awal layer yang dipilih, selalu di dalam layer. */

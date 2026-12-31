@@ -269,7 +269,6 @@ private fun AudioPanel(s: EditorState, l: Layer) {
     fun ticks(v: Float) = roundToFrame(seconds(v.toDouble()), s.project.fps)
     NumberRow("Fade in", l.fadeIn.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeIn = ticks(v)) } }, onDone = { s.done() })
     NumberRow("Fade out", l.fadeOut.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeOut = ticks(v)) } }, onDone = { s.done() })
-    Note("This prototype doesn't play audio yet. Changes show in the timeline waveform.")
 }
 
 @Composable
@@ -448,7 +447,6 @@ private fun ChromaPanel(s: EditorState, l: Layer) {
         NumberRow("Tolerance", k.tolerance * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(tolerance = v / 100)) } }, onDone = { s.done() })
         NumberRow("Feather", k.softness * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(softness = v / 100)) } }, onDone = { s.done() })
     }
-    Note("Saved with the project, but not visible yet. It starts working once the video engine reaches the editor.")
 }
 
 @Composable
@@ -503,8 +501,6 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
         // File yang sudah ada di proyek tidak dicatat dua kali.
         val m = s.project.media.find { it.uri == picked.uri } ?: picked
         s.add(s.project.withMedia(m).layerFrom(m, s.now), main && m.type != MediaType.AUDIO, m)
-        // Proxy hanya untuk video yang lebih besar dari 720p.
-        if (m.type == MediaType.VIDEO && minOf(m.width, m.height) > 720 && m.id !in s.proxies) s.proxies[m.id] = 0f
     }
     val pick = mediaPicker(app, s, ::add)
     ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) Choice(name, tab == i) { tab = i } }
@@ -519,14 +515,12 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
                 IconCard(Icons.Plus, "From phone", "") { pick(type) }
                 for (m in s.project.media.filter { it.type == type }) MediaCard(app, m) { add(m) }
             }
-            if (tab == 0) Note("For now, the preview shows one still picture per video. Playback comes in a later version.")
         }
         2 -> {
             ChoiceRow {
                 IconCard(Icons.Plus, "From phone", "") { pick(MediaType.AUDIO) }
                 for (m in s.project.media.filter { it.type == MediaType.AUDIO }) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { add(m) }
             }
-            Note("For now, you can place and trim music. Sound comes in a later version.")
         }
         3 -> {
             val list = s.project.compositions.filter { it.id != s.project.rootCompositionId }

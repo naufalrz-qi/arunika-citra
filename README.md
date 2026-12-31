@@ -1,38 +1,35 @@
 # Arunika Citra
 
-Editor video untuk Android yang masih dikerjakan. Proyek tersimpan di HP dan bisa berisi video, musik, gambar, teks, dan shape. **Video masih tampil sebagai gambar diam, suara belum terdengar, dan export belum membuat file**.
+Editor video untuk Android yang masih dikerjakan. Proyek tersimpan di HP dan bisa berisi video, musik, gambar, teks, dan shape. **Export belum membuat file**.
 
 Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 ## Yang sudah bisa dicoba
 
 - **Video dan musik dari HP**: arah rekaman, durasi, dan suaranya dibaca dari file, lalu gambar kecil dan gelombang suaranya muncul di timeline. File yang hilang ditandai dan bisa diganti
+- **Preview** digambar GPU dengan video dan suara asli, dan gambarnya mengikuti jam suara. Video di atas 720p dibuatkan salinan 540p (proxy) di latar belakang supaya tetap lancar. Proxy bisa dihapus dari Settings
 - **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi, marker, layer bebas, dan snap
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna, dengan 5 kurva jadi dan grafik yang bisa digeser
 - **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
 - **Warna**: brightness, contrast, saturation, temperature, hue, HSL untuk 8 kelompok warna, adjustment layer, terapkan ke semua, serta salin dan tempel
 - **Mask**: persegi, elips, garis pembagi, dan mask dari teks atau layer lain
+- **Chroma key** hijau dan biru, dengan toleransi dan kehalusan tepi
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri
 - **Ukuran kanvas** bebas dalam piksel atau rasio, dan bisa diganti di tengah jalan
 - **Undo dan redo** 100 langkah
 - **Simpan otomatis**: proyek tersimpan paling lambat 1 detik setelah diedit. Versi sebelumnya disimpan sebagai cadangan, dan dipakai kalau file utamanya rusak
 - **Catatan kejadian** di Settings: waktu buka, simpan, export, dan error. Hanya keluar dari HP kalau dibagikan sendiri
-- **Engine test** di Settings: mesin video sungguhan (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, lalu memeriksa hasilnya sendiri. Mesin ini belum dipakai editor
+- **Engine test** di Settings: mesin video yang sama dengan editor (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, menggeser playhead, lalu memeriksa hasilnya sendiri
 
 ## Yang masih simulasi
 
-| Bagian | Yang terjadi sekarang |
-| --- | --- |
-| Preview video | Satu gambar diam untuk setiap video, belum diputar |
-| Suara | Gelombangnya asli, tetapi belum terdengar |
-| Proxy dan export | Hanya menampilkan kemajuan. Tidak ada file yang dibuat |
-| Chroma key | Setelannya tersimpan, tetapi belum terlihat hasilnya |
+Export hanya menampilkan kemajuan. Tidak ada file yang dibuat.
 
 Aplikasi ini tidak meminta izin apa pun dan tidak memakai internet.
 
 ## Penyimpanan proyek
 
-Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`, `project.backup.json`, dan font yang dipakai. Video, musik, dan gambar tidak disalin, jadi yang dihapus dari HP akan ditandai hilang. Gambar kecil dan gelombang suara disimpan terpisah, dan dibuat lagi kalau terhapus. Menghapus aplikasi juga menghapus semua proyeknya.
+Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`, `project.backup.json`, dan font yang dipakai. Video, musik, dan gambar tidak disalin, jadi yang dihapus dari HP akan ditandai hilang. Gambar kecil, gelombang suara, dan proxy disimpan terpisah, dan dibuat lagi kalau terhapus. Menghapus aplikasi juga menghapus semua proyeknya.
 
 ## Memasang di HP
 

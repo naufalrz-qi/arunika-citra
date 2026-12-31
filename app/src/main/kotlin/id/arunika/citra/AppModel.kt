@@ -5,8 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import id.arunika.citra.core.Media
@@ -14,14 +16,21 @@ import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.ProjectFiles
+import id.arunika.citra.core.toMicros
 import id.arunika.citra.core.unusedUris
+import id.arunika.citra.engine.NoSpace
+import id.arunika.citra.engine.Player
+import id.arunika.citra.engine.makeProxy
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
 import id.arunika.citra.render.Renderer
 import id.arunika.citra.render.THUMB_SIDE
 import id.arunika.citra.render.checkThere
 import id.arunika.citra.render.clipCache
+import id.arunika.citra.render.needsProxy
 import id.arunika.citra.render.poster
+import id.arunika.citra.render.proxyFile
+import id.arunika.citra.render.proxyFiles
 import id.arunika.citra.render.strip
 import id.arunika.citra.render.wave
 import id.arunika.citra.ui.moment
@@ -35,6 +44,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -55,6 +65,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val assets = Assets()
     val renderer = Renderer(assets)
     val files = ProjectFiles(File(application.filesDir, "projects"))
+    /** Telepon masuk atau aplikasi lain memutar suara: preview berhenti di posisi terakhir. */
+    val player = Player(application, assets, ::log) { editor?.playing = false }
 
     var projects by mutableStateOf(emptyList<Project>())
         private set
@@ -80,6 +92,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var timer: Job? = null
     private var editedAt: Long? = null
     private var media: Job? = null
+    private var proxies: Job? = null
+    /** Video yang tidak dibuatkan proxy lagi sampai proyeknya dibuka ulang, karena gagal atau proxy-nya baru dihapus pengguna. */
+    private val noProxy = mutableStateMapOf<String, Unit>()
     /** Dipakai test untuk menunggu gambar dan gelombang selesai dibuat. */
     val readingMedia: Boolean get() = media?.isActive == true
 
@@ -124,14 +139,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (stack.size <= 1) return
         val leaving = screen
         stack = stack.dropLast(1)
-        if (leaving == Screen.EDITOR) { editor?.done(); save(); editor = null; loadMedia() }
+        if (leaving == Screen.EDITOR) { editor?.done(); save(); editor = null; proxies?.cancel(); loadMedia() }
     }
 
     fun open(p: Project) {
         log("open", "${p.id}, ${p.compositions.sumOf { it.all.size }} layers")
         editor = EditorState(p, ::edited).also { e -> restored[p.id]?.let { e.message = "This project's file was damaged, so its backup is open. Last change: ${moment(it)}." } }
         stack = listOf(Screen.PROJECTS, Screen.EDITOR)
-        loadMedia()
+        noProxy.clear()
+        loadMedia(); makeProxies()
     }
 
     fun create(p: Project) { projects = listOf(p) + projects; write(p); open(p) }
@@ -250,6 +266,52 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (m.type == MediaType.IMAGE && image.exceptionOrNull() !is OutOfMemoryError) open?.markMissing(m.uri, image.isFailure)
     }
 
+    /** Membuat salinan 540p untuk video besar di proyek yang terbuka, satu per satu. Berhenti sementara selama preview atau Engine test berjalan. */
+    private fun makeProxies() {
+        val before = proxies
+        proxies = viewModelScope.launch {
+            before?.cancelAndJoin()
+            val open = editor ?: return@launch
+            open.proxies.clear()
+            snapshotFlow { open.project.media.find { it.needsProxy && it.uri !in assets.proxies && it.uri !in noProxy } }.filterNotNull().collect { m ->
+                val file = proxyFile(getApplication(), m.uri)
+                if (file.exists()) { assets.proxies[m.uri] = file.path; return@collect }
+                // Gambar kecil dan gelombang didahulukan, karena lebih cepat jadi dan langsung terlihat.
+                media?.join()
+                open.proxies[m.id] = 0f
+                val from = SystemClock.elapsedRealtime()
+                val made = withContext(Dispatchers.IO) {
+                    runCatching {
+                        makeProxy(getApplication(), m.uri, m.width to m.height, toMicros(m.duration), file) { done ->
+                            while (open.playing || screen == Screen.ENGINE) { ensureActive(); Thread.sleep(100) }
+                            ensureActive()
+                            // Cukup per persen, supaya layar tidak digambar ulang di setiap frame.
+                            if (done - (open.proxies[m.id] ?: 0f) >= 0.01f) open.proxies[m.id] = done
+                        }
+                    }
+                }
+                open.proxies -= m.id
+                ensureActive()
+                made.onSuccess { frames -> assets.proxies[m.uri] = file.path; log("proxy", "${m.id}, $frames frames in ${(SystemClock.elapsedRealtime() - from) / 1000} s, ${file.length() / 1_000_000} MB") }
+                made.onFailure { e ->
+                    noProxy[m.uri] = Unit
+                    log("error", "${open.project.id} can't make a proxy for ${m.id}: $e")
+                    if (e is NoSpace) open.message = "Not enough free storage to make a proxy for “${m.name}”, so the preview uses the original file."
+                }
+            }
+        }
+    }
+
+    /** Proxy proyek yang sedang terbuka baru dibuat lagi saat proyeknya dibuka ulang. */
+    fun deleteProxies() {
+        editor?.project?.media?.forEach { noProxy[it.uri] = Unit }
+        assets.proxies.clear()
+        // Dimulai ulang supaya yang sedang dibuat ikut batal.
+        makeProxies()
+        val old = proxyFiles(getApplication())
+        viewModelScope.launch(Dispatchers.IO) { old.forEach { it.delete() }; log("proxy", "${old.size} deleted") }
+    }
+
     /** Yang sudah antre tetap ditulis sampai habis. */
-    override fun onCleared() { disk.shutdown() }
+    override fun onCleared() { disk.shutdown(); player.close() }
 }

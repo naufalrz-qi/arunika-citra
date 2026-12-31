@@ -65,4 +65,13 @@ class PixelTest : Shots() {
         assertTrue(open(p, shape, adj, at = seconds(1.9)).at(0.5f, 0.5f).near(0x404040, 3))
         assertTrue(open(p, shape, adj, at = seconds(2.0)).at(0.5f, 0.5f).near(0x8C8C8C, 6))
     }
+
+    @Test fun `chroma key membuang warna latar dan membiarkan warna lain`() {
+        val p = base()
+        fun video(m: Media, key: ChromaKey?) = p.layerFrom(m).copy(sourceOut = 4 * SECOND, width = 0.6f, height = 0.6f, chromaKey = key)
+        val plain = open(p, back(p), video(green, null)); val cut = open(p, back(p), video(green, ChromaKey())); shot("32-chroma-key")
+        assertTrue("tanpa chroma key hijaunya terlihat", plain.at(0.23f, 0.23f).near(greenPx)); assertTrue("hijaunya hilang", cut.at(0.23f, 0.23f).near(redPx))
+        assertTrue("orang di depannya tetap", cut.at(0.5f, 0.6f).near(plain.at(0.5f, 0.6f)) && !cut.at(0.5f, 0.6f).near(redPx))
+        assertTrue("layar biru tidak membuang hijau", open(p, back(p), video(green, ChromaKey(color = 0xFF1C4ED8))).at(0.23f, 0.23f).near(greenPx))
+    }
 }

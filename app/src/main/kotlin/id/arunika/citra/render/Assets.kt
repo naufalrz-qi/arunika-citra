@@ -44,7 +44,12 @@ class Assets {
     /** Gambar kecil sepanjang video dan puncak suaranya, juga per uri. Hanya untuk proyek yang sedang dibuka. */
     val strips = mutableStateMapOf<String, ImageBitmap>()
     val waves = mutableStateMapOf<String, ByteArray>()
+    /** Salinan 540p yang sudah jadi, per uri video aslinya. */
+    val proxies = mutableStateMapOf<String, String>()
     private val typefaces = mutableStateMapOf<String, Typeface>()
+
+    /** Berubah setiap kali ada gambar, font, atau proxy yang selesai dibaca, supaya preview digambar ulang. */
+    val loaded: Any get() = listOf(bitmaps.toMap(), proxies.toMap(), typefaces.toMap())
 
     /** Font sendiri yang belum selesai dimuat, atau filenya hilang, sementara memakai font bawaan. */
     fun typeface(id: String): Typeface = typefaces[id]

@@ -127,3 +127,27 @@ class CompositionTest {
         assertTrue(rejected { p.group(ROOT, setOf("b", "c"), "x") }.contains("locked"))
     }
 }
+
+class VideoNeedsTest {
+    @Test fun `video di dalam composition dan sumber mask ikut dibutuhkan`() {
+        val masked = clip("isi", 4.0, from = 10.0).copy(mask = Mask(MaskShape.LAYER, "bentuk"))
+        val (p, id) = project(emptyList(), listOf(clip("bentuk", 4.0, from = 20.0), masked)).group(ROOT, setOf("bentuk", "isi"), "Dalam")
+        assertEquals(mapOf("$id/isi" to 11 * S, "$id/bentuk" to 21 * S), p.videoNeeds(ROOT, S).associate { it.key to it.source })
+        assertEquals(2, p.videosAt(ROOT, S)); assertEquals(0, p.copy(media = p.media.map { it.copy(missing = true) }).videosAt(ROOT, S))
+    }
+
+    @Test fun `composition yang di-split dan disambung transisi memakai kunci berbeda`() {
+        val (p, id) = project(listOf(clip("a", 8.0))).group(ROOT, setOf("a"), "Dalam")
+        val q = p.split(ROOT, id, 4 * S).let { it.setTransition(ROOT, id, TransitionType.CROSSFADE, S) }
+        val needs = q.videoNeeds(ROOT, 4 * S); assertEquals(2, needs.map { it.key }.distinct().size); assertEquals(listOf(4 * S, 4 * S), needs.map { it.source })
+    }
+
+    @Test fun `chroma key membuang hijau terang dan gelap, dan menyimpan kulit serta abu-abu`() {
+        val key = ChromaKey()
+        for (c in listOf(0xFF00B140, 0xFF1AB852, 0xFF005A20)) assertEquals(0f, key.keep(c.toInt()), 0.01f)
+        for (c in listOf(0xFFFFFFFF, 0xFF808080, 0xFF101010, 0xFFCC9980, 0xFFD02020, 0xFF2040E0)) assertEquals(java.lang.Long.toHexString(c), 1f, key.keep(c.toInt()), 0f)
+        val edge = key.copy(tolerance = 0.5f, softness = 0.2f).keep(0xFF808080.toInt()); assertTrue("tepi $edge", edge > 0.1f && edge < 0.9f)
+        assertEquals(0f, ChromaKey(0xFF1C4ED8).keep(0xFF1C4ED8.toInt()), 0f); assertEquals(1f, ChromaKey(0xFF1C4ED8).keep(0xFFCC9980.toInt()), 0f)
+        assertEquals("tanpa tepi halus tidak membagi nol", 1f, ChromaKey(softness = 0f).keep(-1), 0f)
+    }
+}

@@ -3,6 +3,7 @@ package id.arunika.citra.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -86,4 +87,20 @@ class ColorShifter(private val adjustment: Adjustment) {
             pixels[i] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
         }
     }
+}
+
+/** Jarak warna saat tolerance atau softness 100%. Dengan setelan awal, kulit dan abu-abu tetap utuh di depan layar hijau. */
+const val KEY_REACH = 0.6f
+
+/**
+ * Sisa opacity sebuah warna setelah latarnya dibuang: 0 untuk yang hilang, 1 untuk yang tetap.
+ * Terangnya tidak dihitung, supaya bayangan di layar hijau ikut hilang. Rumus acuan untuk fungsi keyed() di shader.
+ */
+fun ChromaKey.keep(argb: Int): Float {
+    fun part(shift: Int) = ((argb shr shift and 255) - (color.toInt() shr shift and 255)) / 255f
+    val r = part(16); val g = part(8); val b = part(0)
+    val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+    val far = hypot((b - y) / 1.8556f, (r - y) / 1.5748f)
+    val t = ((far - tolerance * KEY_REACH) / (softness * KEY_REACH).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+    return t * t * (3 - 2 * t)
 }

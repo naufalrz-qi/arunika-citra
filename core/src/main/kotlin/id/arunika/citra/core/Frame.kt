@@ -1,6 +1,6 @@
 package id.arunika.citra.core
 
-/** Satu gambar yang harus digambar. Preview dan export nanti memakai daftar yang sama. */
+/** Satu gambar yang harus digambar. Preview dan export memakai daftar yang sama. */
 data class DrawItem(
     val layer: Layer,
     /** Waktu dari awal layer, dipakai untuk keyframe. */
@@ -53,14 +53,27 @@ private fun Project.mainItemsAt(c: Composition, t: Long): List<DrawItem> {
 
 const val SMOOTH_VIDEO_LIMIT = 3
 
-/** Jumlah video yang diputar bersamaan, termasuk yang ada di dalam composition. */
-fun Project.videosAt(compId: String, t: Long): Int = itemsAt(compId, t).sumOf {
-    when (it.layer.type) {
-        LayerType.VIDEO -> 1
-        LayerType.COMPOSITION -> videosAt(it.layer.compositionId!!, it.source)
-        else -> 0
+/** Satu video yang dibutuhkan untuk menggambar satu frame, beserta waktu di filenya. */
+data class VideoNeed(val key: String, val layer: Layer, val source: Long)
+
+/**
+ * Semua video yang dibutuhkan pada waktu [t], termasuk isi composition dan sumber mask. Kuncinya menyebut jalur composition-nya,
+ * karena composition yang di-split bisa tampil dua kali saat transisi.
+ */
+fun Project.videoNeeds(compId: String, t: Long, path: String = ""): List<VideoNeed> {
+    val items = itemsAt(compId, t)
+    val masks = items.mapNotNull { it.layer.mask?.sourceLayerId }.distinct().mapNotNull { itemOf(compId, it, t) }
+    return (items + masks).flatMap { i ->
+        when (i.layer.type) {
+            LayerType.VIDEO -> if (media(i.layer.mediaId)?.missing == false) listOf(VideoNeed(path + i.layer.id, i.layer, i.source)) else emptyList()
+            LayerType.COMPOSITION -> videoNeeds(i.layer.compositionId!!, i.source, "$path${i.layer.id}/")
+            else -> emptyList()
+        }
     }
 }
+
+/** Jumlah video yang diputar bersamaan, termasuk yang ada di dalam composition. */
+fun Project.videosAt(compId: String, t: Long): Int = videoNeeds(compId, t).size
 
 enum class ExportPreset(val label: String, val shortSide: Int, val fps: Int, val bitsPerSecond: Long) {
     P1080_60("1080p 60 fps", 1080, 60, 15_000_000),

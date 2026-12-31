@@ -145,6 +145,11 @@ fun loudest(peaks: ByteArray, from: Long, to: Long): Float {
 /** Tempat menyimpan gambar kecil dan gelombang satu file. Boleh dihapus kapan saja, karena bisa dibuat lagi dari file aslinya. */
 internal fun clipCache(context: Context, uri: String) = File(context.cacheDir, "media/${UUID.nameUUIDFromBytes(uri.toByteArray())}")
 
+/** Proxy hanya untuk video yang lebih besar dari 720p. */
+internal val Media.needsProxy: Boolean get() = type == MediaType.VIDEO && !missing && minOf(width, height) > 720
+internal fun proxyFile(context: Context, uri: String) = File(clipCache(context, uri), "proxy.mp4")
+internal fun proxyFiles(context: Context): List<File> = File(context.cacheDir, "media").listFiles().orEmpty().map { File(it, "proxy.mp4") }.filter { it.exists() }
+
 /** Memakai simpanan di [file]. Kalau belum ada atau rusak, dibuat lagi. Gagal menyimpan, misalnya karena HP penuh, tidak menggagalkan hasilnya. */
 private fun <T> kept(file: File, load: (File) -> T, save: (T, OutputStream) -> Unit, make: () -> T): T {
     if (file.exists()) runCatching { return load(file) }

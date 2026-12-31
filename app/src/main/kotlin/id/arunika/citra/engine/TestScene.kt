@@ -17,6 +17,8 @@ import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.ShapeKind
 import id.arunika.citra.core.ShapeStyle
 import id.arunika.citra.core.TextStyle
+import id.arunika.citra.core.Transition
+import id.arunika.citra.core.TransitionType
 
 const val TEST_FPS = 30
 const val TEST_FRAMES = 60 * TEST_FPS
@@ -55,5 +57,20 @@ fun testScene(videoPath: String): Project {
             ),
         ),
         listOf(Media("clip", MediaType.VIDEO, "clip.mp4", videoPath, long, 1080, 1920, hasAudio = true)),
+    )
+}
+
+const val CUT_FRAMES = 20 * TEST_FPS
+
+/**
+ * Dua klip dari tengah file yang sama, disambung crossfade 1 detik. Klip kedua 2x lebih cepat.
+ * Klip pertama 10 detik dari detik ke-2, dan klip kedua 10 detik dari detik ke-20.
+ */
+fun cutScene(videoPath: String): Project {
+    fun clip(id: String, from: Int, length: Int, speed: Int) = Layer(id, LayerType.VIDEO, id, (from + length) * SECOND, sourceIn = from * SECOND, speedPercent = speed, mediaId = "clip")
+    return Project(
+        "cut", "Engine test", 1080, 1920, TEST_FPS, "root",
+        listOf(Composition("root", "Main", listOf(clip("a", 2, 10, 100), clip("b", 20, 20, 200)), transitions = listOf(Transition("a", "b", TransitionType.CROSSFADE, SECOND)))),
+        testScene(videoPath).media,
     )
 }

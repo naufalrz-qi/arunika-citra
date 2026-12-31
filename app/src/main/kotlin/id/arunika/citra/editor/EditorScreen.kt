@@ -39,6 +39,7 @@ import id.arunika.citra.Screen
 import id.arunika.citra.adjustmentLayer
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.SECOND
+import id.arunika.citra.engine.Player
 import id.arunika.citra.supports
 import id.arunika.citra.textLayer
 import id.arunika.citra.ui.Citra
@@ -51,6 +52,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun EditorScreen(app: AppModel, s: EditorState) {
+    val player = app.player
     BackHandler {
         when {
             s.panel != null -> s.panel = null
@@ -62,6 +64,8 @@ fun EditorScreen(app: AppModel, s: EditorState) {
     LaunchedEffect(s.playing) {
         if (!s.playing) return@LaunchedEffect
         if (s.playhead >= s.duration - s.project.frame) s.seek(0)
+        if (player.live) return@LaunchedEffect follow(s, player)
+        // GPU belum siap: gambar diam digeser menurut jam HP, tanpa suara.
         var last = withFrameNanos { it }
         while (s.playing) withFrameNanos { now ->
             // Bisa saja dijeda saat menunggu frame ini, misalnya karena aplikasinya ditinggal.
@@ -71,17 +75,12 @@ fun EditorScreen(app: AppModel, s: EditorState) {
             if (s.playhead >= s.duration) s.playing = false
         }
     }
-    // Proxy simulasi dibuat satu per satu, seperti aturan di aplikasi aslinya nanti.
-    val converting = s.proxies.entries.firstOrNull { it.value < 1f }?.key
-    LaunchedEffect(converting) {
-        while (converting != null && (s.proxies[converting] ?: 1f) < 1f) { delay(90); s.proxies[converting] = (s.proxies[converting] ?: 1f) + 0.02f }
-    }
     s.message?.let { LaunchedEffect(it) { delay(4200); s.message = null } }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(app, s)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            PreviewView(s, app.renderer, Modifier.fillMaxSize())
+            PreviewView(s, app.renderer, player, Modifier.fillMaxSize())
             s.message?.let {
                 Text(
                     it, Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Citra.Bright, RoundedCornerShape(6.dp)).clickable { s.message = null }
@@ -90,11 +89,37 @@ fun EditorScreen(app: AppModel, s: EditorState) {
                 )
             }
         }
-        Transport(s, converting?.let { s.proxies[it] })
+        Transport(s, s.proxies.values.firstOrNull())
         val panel = s.panel
         val compact = s.selected != null && panel != null && panel != Panel.LAYERS && panel != Panel.IMPORT && panel != Panel.SHAPES
         TimelineView(s, app.renderer, compact, Modifier.height(if (compact) 92.dp else if (panel != null) 150.dp else 236.dp))
         if (panel != null) PanelHost(app, s, panel) else Box(Modifier.fillMaxWidth().background(Citra.Raised).height(72.dp), Alignment.CenterStart) { Tools(s) }
+    }
+}
+
+/** Playhead mengikuti suara sampai dijeda, habis, atau dipindah pengguna. */
+private suspend fun follow(s: EditorState, player: Player) {
+    fun start(): Boolean = player.play(s.project, s.compId, s.now).also {
+        if (!it) { s.playing = false; s.message = "Sound is in use by a call or another app. Try again when it ends." }
+    }
+    if (!start()) return
+    var at = s.playhead
+    try {
+        while (s.playing) withFrameNanos {
+            if (!s.playing) return@withFrameNanos
+            if (s.playhead != at) { if (start()) at = s.playhead; return@withFrameNanos }
+            val now = player.position()
+            // Pemutarnya berhenti sendiri kalau GPU gagal.
+            if (now == null) { s.playing = false; return@withFrameNanos }
+            s.seek(now)
+            at = s.playhead
+            if (at >= s.duration) s.playing = false
+        }
+    } finally {
+        val shown = player.pause()
+        // Berhenti di gambar yang terlihat, kecuali playhead-nya sudah dipindah atau timeline-nya sudah habis.
+        if (shown != null && s.playhead == at && at < s.duration) s.seek(shown)
+        player.show(s.project, s.compId, s.shown)
     }
 }
 
@@ -126,7 +151,7 @@ private fun Transport(s: EditorState, proxy: Float?) = Box(Modifier.fillMaxWidth
     val fps = s.project.fps
     Column(Modifier.align(Alignment.CenterStart)) {
         Text(timecode(s.now, fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Bright)
-        Text(if (proxy == null) timecode(s.duration, fps) else "Proxy ${(proxy * 100).toInt()}%, simulated", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
+        Text(if (proxy == null) timecode(s.duration, fps) else "Proxy ${(proxy * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
     }
     Box(
         Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(if (s.duration > 0) Citra.Bright else Citra.Control)

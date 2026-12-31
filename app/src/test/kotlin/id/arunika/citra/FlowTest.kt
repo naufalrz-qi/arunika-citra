@@ -33,10 +33,13 @@ class FlowTest : Shots() {
         tap("New project"); tap("16:9"); tap("60"); tap("Create project")
         assertEquals(1920 to 60, s.project.width to s.project.fps)
         ui.onNodeWithText("Export").assertIsNotEnabled()
-        tap("Import"); ui.onNodeWithText("still picture", substring = true).assertExists(); shot("16b-impor-video"); tap("Music"); ui.onNodeWithText("Sound comes in a later version", substring = true).assertExists(); tap("Close panel")
+        tap("Import"); shot("16b-impor-video"); tap("Music"); shot("16c-impor-musik"); tap("Close panel")
         // Klip contoh dimasukkan langsung. Pemilih filenya diuji di MediaTest.
-        val m = SAMPLE_VIDEOS[2]; s.add(s.project.withMedia(m).layerFrom(m), main = true, m); s.proxies[m.id] = 0f; s.clearSelection(); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
-        assertEquals("Proxy simulasi selesai", true, s.proxies.values.all { it >= 1f })
+        val m = SAMPLE_VIDEOS[2]; s.add(s.project.withMedia(m).layerFrom(m), main = true, m); s.clearSelection()
+        // Di komputer tidak ada GPU, jadi proxy-nya pasti gagal. Preview tetap memakai file asli.
+        until("proxy yang gagal dilewati") { "can't make a proxy" in EventLog.read(ui.activity) && s.proxies.isEmpty() }
+        s.proxies[m.id] = 0.4f; ui.waitForIdle()
+        ui.onNodeWithText("Proxy 40%").assertExists(); s.proxies.clear(); ui.waitForIdle()
         assertEquals(1, s.comp.mainTrack.size)
         s.seek(4 * SECOND); tap("Split at playhead")
         assertEquals(listOf(4.0, 21.0), s.comp.mainTrack.map(::len))

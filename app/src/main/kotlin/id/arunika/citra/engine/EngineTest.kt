@@ -19,8 +19,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.BuildConfig
-import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.Mixer
 import id.arunika.citra.core.Project
+import id.arunika.citra.core.RATE
+import id.arunika.citra.core.strands
+import id.arunika.citra.core.videoNeeds
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.Renderer
 import java.io.File
@@ -29,9 +32,12 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.random.Random
 
 const val PREVIEW_WIDTH = 540
 const val PREVIEW_HEIGHT = 960
+/** Banyaknya loncatan playhead yang diukur. */
+private const val JUMPS = 40
 
 /**
  * Tahap 0 di PRD: membuat video uji, memutarnya, meng-export-nya, lalu memeriksa hasilnya, semuanya di HP ini.
@@ -41,6 +47,8 @@ class EngineTest(context: Context) {
     private class Stopped : Exception()
 
     private val app = context.applicationContext
+    /** Preview memakai proxy, export memakai file asli, sama seperti di editor. */
+    private val small = Assets()
     private val renderer = Renderer(Assets())
     private val saved = File(app.filesDir, "engine.txt")
     private val folder = File(app.cacheDir, "engine")
@@ -98,12 +106,16 @@ class EngineTest(context: Context) {
             val g = gl
             if (g != null) {
                 step("Make 1080p test video") { makeClip(g) }
-                step("Make 540p proxy") { listOf(render(g, plain(), proxy, PREVIEW_WIDTH, PREVIEW_HEIGHT, 4_000_000, handler)) }
-                step("Preview") { preview(g, surface, handler, memory) + memory.line(500) }
+                step("Make 540p proxy") { listOf(proxy()) }
+                // Pembuat proxy punya konteks OpenGL sendiri di thread ini.
+                g.idle()
+                step("Preview, three videos") { preview(g, surface, testScene(clip.path), TEST_FRAMES, handler, memory) + memory.line(500) }
+                step("Preview, two clips with a transition and 2x speed") { preview(g, surface, cutScene(clip.path), CUT_FRAMES, handler, null) }
+                step("Move the playhead") { scrub(g, handler) }
                 step("Export 1080p") { listOf(render(g, testScene(clip.path), result, 1080, 1920, 10_000_000, handler)) + memory.line(600) }
                 canSave = result.length() > 0
-                step("Check test video") { inspect(g, clip, 10 * TEST_FPS, handler) }
-                step("Check export") { inspect(g, result, TEST_FRAMES, handler) }
+                step("Check test video") { inspect(clip, 10 * TEST_FPS, handler) }
+                step("Check export") { inspect(result, TEST_FRAMES, handler) }
             }
         } catch (e: Stopped) {
             lines += "Stopped before it finished."
@@ -119,9 +131,12 @@ class EngineTest(context: Context) {
         if (frame % 15 == 0) progress = frame.toFloat() / total
     }
 
-    /** Hanya video paling bawah tanpa apa pun di atasnya, untuk membuat proxy. */
-    private fun plain(): Project = testScene(clip.path).let { p ->
-        p.copy(compositions = listOf(p.root.copy(mainTrack = p.root.mainTrack.map { it.copy(volume = 1f) }, layers = emptyList())))
+    /** Sama persis dengan yang dikerjakan editor di latar belakang. */
+    private fun proxy(): String {
+        val began = System.nanoTime()
+        val frames = makeProxy(app, clip.path, 1080 to 1920, TEST_FRAMES * 1_000_000L / TEST_FPS, proxy) { if (stopping) throw Stopped(); progress = it }
+        small.proxies[clip.path] = proxy.path
+        return verdict(frames == TEST_FRAMES, "$frames of $TEST_FRAMES frames, ${number(frames / ((System.nanoTime() - began) / 1e9))} frames per second, ${proxy.length() / 1_000_000} MB")
     }
 
     private fun write(gl: Gl, file: File, w: Int, h: Int, bitRate: Int, draw: (Int) -> Unit, sound: (Long, FloatArray) -> Unit): String {
@@ -134,7 +149,7 @@ class EngineTest(context: Context) {
             val pcm = ShortArray(block * 2)
             for (n in 0 until TEST_FRAMES) {
                 tick(n, TEST_FRAMES)
-                draw(n); out.send(n)
+                draw(n); out.send(n * 1_000_000_000L / TEST_FPS)
                 mix.fill(0f); sound(n.toLong() * block, mix); toPcm(mix, pcm, mix.size)
                 out.sound(pcm, block)
             }
@@ -149,104 +164,149 @@ class EngineTest(context: Context) {
         try {
             return listOf(write(gl, clip, 1080, 1920, 12_000_000, { n ->
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, 1080, 1920); GLES30.glDisable(GLES30.GL_BLEND)
-                whole(pattern, 1080f, 1920f, SAME)
+                pattern.whole(1080, 1920, SAME)
                 GLES30.glUniform1i(pattern["uFrame"], n)
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
             }) { at, mix -> for (i in 0 until mix.size / 2) { val s = beep(at + i) / 32768f; mix[i * 2] = s; mix[i * 2 + 1] = s } })
         } finally { pattern.release() }
     }
 
-    private fun whole(s: Program, w: Float, h: Float, matrix: FloatArray) {
-        s.use()
-        GLES30.glUniform2f(s["uCanvas"], w, h); GLES30.glUniform4f(s["uBox"], w / 2, h / 2, w, h)
-        GLES30.glUniform2f(s["uTurn"], 1f, 0f); GLES30.glUniform1f(s["uPad"], 0f)
-        GLES30.glUniformMatrix4fv(s["uTex"], 1, false, matrix, 0)
-    }
-
-    private fun <T> withScene(p: Project, w: Int, h: Int, handler: Handler, body: (Compositor, Map<String, VideoSource>) -> T): T {
-        val videos = LinkedHashMap<String, VideoSource>()
+    private fun <T> withVideos(w: Int, h: Int, assets: Assets, handler: Handler, body: (Compositor, Videos) -> T): T {
+        val failed = ArrayList<Throwable>()
+        val videos = Videos(app, assets, handler) { _, e -> failed += e }
         val c = Compositor(w, h, renderer)
-        try {
-            for (l in p.root.all) if (l.type == LayerType.VIDEO) videos[l.id] = VideoSource(p.media(l.mediaId)!!.uri, handler)
-            return body(c, videos)
-        } finally { videos.values.forEach(VideoSource::release); c.release() }
+        // Alasan decoder gagal lebih berguna di laporan daripada akibatnya.
+        try { return body(c, videos) } catch (e: Exception) { throw if (e is Stopped) e else failed.firstOrNull() ?: e } finally { videos.release(); c.release() }
     }
 
-    private fun render(gl: Gl, p: Project, file: File, w: Int, h: Int, bitRate: Int, handler: Handler): String = withScene(p, w, h, handler) { c, videos ->
-        val sounds = ArrayList<Pair<AudioSource, Float>>()
+    private fun Videos.need(p: Project, n: Long) = check(show(p, "root", n, 5_000_000_000L) && stuck == 0) { "$name gave no picture for frame $n" }
+
+    private fun render(gl: Gl, p: Project, file: File, w: Int, h: Int, bitRate: Int, handler: Handler): String = withVideos(w, h, renderer.assets, handler) { c, videos ->
+        val failed = ArrayList<Exception>()
+        val sound = Mixer(p.strands("root"), { m, from -> AudioSource(from) { it.setDataSource(m.uri) } }) { _, e -> failed += e }
         try {
-            for (l in p.root.all) if (l.type == LayerType.VIDEO) sounds += AudioSource(p.media(l.mediaId)!!.uri) to l.volume
-            write(gl, file, w, h, bitRate, { n -> c.draw(p, "root", n * p.frame, videos); c.show(w, h) }) { at, mix ->
-                for ((s, gain) in sounds) s.mix(mix, at, mix.size / 2, gain)
-            }
-        } finally { sounds.forEach { it.first.release() } }
+            write(gl, file, w, h, bitRate, { n ->
+                videos.need(p, n.toLong()); c.draw(p, "root", n * p.frame, videos); c.show(w, h); videos.ahead(p, "root", n.toLong())
+            }) { at, mix -> sound.mix(mix, at, mix.size / 2); failed.firstOrNull()?.let { throw it } }
+        } finally { sound.release() }
     }
 
-    private fun preview(gl: Gl, surface: Surface, handler: Handler, memory: MemoryWatch): List<String> = withScene(testScene(proxy.path), PREVIEW_WIDTH, PREVIEW_HEIGHT, handler) { c, videos ->
-        val p = testScene(proxy.path)
+    private fun preview(gl: Gl, surface: Surface, p: Project, total: Int, handler: Handler, memory: MemoryWatch?): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
         val window = gl.window(surface)
+        val strip = Strip(video = false)
         try {
             gl.use(window)
             // Frame pertama selalu lambat karena shader dan teks baru disiapkan. Pemutar sungguhan melakukannya sebelum tombol putar ditekan.
-            c.draw(p, "root", 0, videos); c.show(PREVIEW_WIDTH, PREVIEW_HEIGHT); gl.finish()
-            val warmUp = c.waitedNs
-            val pace = Pace(System.nanoTime() + 200_000_000, TEST_FRAMES, TEST_FPS)
-            val times = ArrayList<Long>(TEST_FRAMES)
+            videos.need(p, 0); c.draw(p, "root", 0, videos); c.show(PREVIEW_WIDTH, PREVIEW_HEIGHT); gl.finish(); videos.ahead(p, "root", 0)
+            val warmUp = videos.waitedNs
+            val pace = Pace(System.nanoTime() + 200_000_000, total, TEST_FPS)
+            val times = ArrayList<Long>(total)
+            var checked = 0
+            var wrong = 0
+            var first = ""
             while (true) {
                 val n = pace.next(System.nanoTime()) ?: break
-                tick(n, TEST_FRAMES)
-                if (n == TEST_FRAMES / 2) memory.askSystem()
+                tick(n, total)
+                if (n == total / 2) memory?.askSystem()
                 // Boleh menyiapkan sampai 2 frame lebih awal, supaya satu frame yang berat tidak langsung terlihat patah.
                 val early = pace.due(n) - 2_000_000_000L / TEST_FPS - System.nanoTime()
                 if (early > 0) Thread.sleep(early / 1_000_000, (early % 1_000_000).toInt())
                 val began = System.nanoTime()
+                videos.show(p, "root", n.toLong(), 100_000_000)
                 c.draw(p, "root", n * p.frame, videos); gl.finish()
                 times += System.nanoTime() - began
+                // Saat transisi dua gambar bercampur, jadi nomornya tidak bisa dibaca.
+                p.videoNeeds("root", n * p.frame).singleOrNull()?.let { v ->
+                    val seen = frameNumber(strip.read(c.texture, FLIP))
+                    val right = (v.source / p.frame).toInt()
+                    checked++
+                    if (seen != right && wrong++ == 0) first = ". First: $seen instead of $right"
+                }
                 // Bagian ini bisa ikut menunggu giliran layar, jadi tidak masuk hitungan waktu per frame.
                 c.show(PREVIEW_WIDTH, PREVIEW_HEIGHT); gl.finish()
                 pace.ready(n, System.nanoTime())
                 gl.present(window, pace.due(n))
+                videos.ahead(p, "root", n.toLong())
             }
-            fun ms(ns: Long) = number(ns / 1e6)
-            listOf(
-                verdict(pace.late <= TEST_FRAMES / 20, "${pace.late} of $TEST_FRAMES frames late (max ${TEST_FRAMES / 20}), ${pace.skipped} of them skipped"),
+            listOfNotNull(
+                verdict(pace.late <= total / 20, "${pace.late} of $total frames late (max ${total / 20}), ${pace.skipped} of them skipped"),
+                if (checked == 0) null else verdict(wrong == 0, "$wrong of $checked frames outside the transition wrong$first"),
                 "Frame time: ${ms(percentile(times, 0.5))} ms typical, ${ms(percentile(times, 0.95))} ms at 95%, ${ms(times.max())} ms worst, limit ${ms(1_000_000_000L / TEST_FPS)} ms",
-                "Waiting for decoders: ${ms((c.waitedNs - warmUp) / times.size)} ms per frame. Decoder ${videos.values.first().name}",
+                "Waiting for decoders: ${ms((videos.waitedNs - warmUp) / times.size)} ms per frame. Decoder ${videos.name}",
             )
-        } finally { gl.drop(window) }
+        } finally { strip.release(); gl.drop(window) }
+    }
+
+    /** Playhead meloncat ke tempat acak, seperti jari yang digeser lalu berhenti. */
+    private fun scrub(gl: Gl, handler: Handler): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
+        val p = cutScene(clip.path)
+        val strip = Strip(video = false)
+        val random = Random(1)
+        try {
+            videos.need(p, 0); c.draw(p, "root", 0, videos); gl.finish()
+            val times = ArrayList<Long>()
+            var wrong = 0
+            for (i in 0 until JUMPS) {
+                tick(i * 15, JUMPS * 15)
+                val n = random.nextInt(CUT_FRAMES)
+                val began = System.nanoTime()
+                videos.moved(n.toLong()); videos.need(p, n.toLong()); c.draw(p, "root", n * p.frame, videos); gl.finish()
+                times += System.nanoTime() - began
+                p.videoNeeds("root", n * p.frame).singleOrNull()?.let { if (frameNumber(strip.read(c.texture, FLIP)) != (it.source / p.frame).toInt()) wrong++ }
+                videos.ahead(p, "root", n.toLong())
+            }
+            listOf(
+                verdict(times.max() <= 150_000_000, "The picture appears after ${ms(percentile(times, 0.5))} ms, worst ${ms(times.max())} ms (max 150)"),
+                verdict(wrong == 0, "$wrong of $JUMPS jumps showed the wrong frame"),
+            )
+        } finally { strip.release() }
+    }
+
+    /** Membaca baris kotak nomor frame dari sebuah texture. */
+    private class Strip(video: Boolean) {
+        private val target = if (video) VIDEO_TEXTURE else GLES30.GL_TEXTURE_2D
+        private val reader = Program(VERTEX, layerShader(video))
+        private val page = Page(STRIP_CELLS, 1)
+        private val cells = ByteArray(STRIP_CELLS * 4)
+        private val buffer = ByteBuffer.allocateDirect(cells.size)
+        private val crop = floatArrayOf(STRIP[2], 0f, 0f, 0f, 0f, STRIP[3], 0f, 0f, 0f, 0f, 1f, 0f, STRIP[0], STRIP[1], 0f, 1f)
+        private val matrix = FloatArray(16)
+
+        fun read(texture: Int, placed: FloatArray): ByteArray {
+            page.bind(); GLES30.glDisable(GLES30.GL_BLEND)
+            android.opengl.Matrix.multiplyMM(matrix, 0, placed, 0, crop, 0)
+            reader.whole(STRIP_CELLS, 1, matrix)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(target, texture)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            buffer.clear()
+            GLES30.glReadPixels(0, 0, STRIP_CELLS, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
+            buffer.get(cells)
+            return cells
+        }
+
+        fun release() { page.release(); reader.release() }
     }
 
     /** Membaca ulang [frames] frame pertama sebuah file: nomor framenya, lalu jarak setiap kilat ke bunyinya. */
-    private fun inspect(gl: Gl, file: File, frames: Int, handler: Handler): List<String> {
-        val reader = Program(VERTEX, layerShader(video = true))
-        val page = Page(STRIP_CELLS, 1)
-        val video = VideoSource(file.path, handler)
+    private fun inspect(file: File, frames: Int, handler: Handler): List<String> {
+        val strip = Strip(video = true)
+        val video = VideoSource(app, file.path, handler)
         val flashes = ArrayList<Long>()
         var wrong = 0
         var first = ""
         try {
-            val cells = ByteArray(STRIP_CELLS * 4)
-            val buffer = ByteBuffer.allocateDirect(cells.size)
-            val crop = floatArrayOf(STRIP[2], 0f, 0f, 0f, 0f, STRIP[3], 0f, 0f, 0f, 0f, 1f, 0f, STRIP[0], STRIP[1], 0f, 1f)
-            val matrix = FloatArray(16)
             for (n in 0 until frames) {
                 tick(n, frames)
                 // Tengah frame, supaya pembulatan waktu tidak menggeser hasilnya.
-                video.request((2L * n + 1) * 1_000_000 / (2 * TEST_FPS)); video.latch()
-                page.bind(); GLES30.glDisable(GLES30.GL_BLEND)
-                android.opengl.Matrix.multiplyMM(matrix, 0, video.matrix, 0, crop, 0)
-                whole(reader, STRIP_CELLS.toFloat(), 1f, matrix)
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0); GLES30.glBindTexture(VIDEO_TEXTURE, video.texture)
-                GLES30.glUniform1f(reader["uAlpha"], 1f)
-                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-                buffer.clear()
-                GLES30.glReadPixels(0, 0, STRIP_CELLS, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
-                buffer.get(cells)
+                val ready = video.latch((2L * n + 1) * 1_000_000 / (2 * TEST_FPS), 5_000_000_000L)
+                video.error?.let { throw it }
+                check(ready) { "${video.name} gave no picture for frame $n" }
+                val cells = strip.read(video.texture, video.matrix)
                 val seen = frameNumber(cells)
                 if (seen != n) { if (wrong++ == 0) first = ". First: frame $n shows $seen" }
                 if (isFlash(cells)) flashes += video.shownUs
             }
-        } finally { video.release(); page.release(); reader.release() }
+        } finally { video.release(); video.join(); strip.release() }
 
         val delays = soundDelays(flashes, onsets(mono(file, frames / TEST_FPS)))
         val heard = delays.filterNotNull()
@@ -262,12 +322,12 @@ class EngineTest(context: Context) {
     }
 
     private fun mono(file: File, seconds: Int): FloatArray {
-        val source = AudioSource(file.path)
+        val source = AudioSource { it.setDataSource(file.path) }
         try {
             val all = FloatArray(seconds * RATE)
             val part = FloatArray(RATE * 2)
             for (s in 0 until seconds) {
-                part.fill(0f); source.mix(part, s.toLong() * RATE, RATE, 1f)
+                part.fill(0f); source.read(part, 0, s.toLong() * RATE, RATE)
                 for (i in 0 until RATE) all[s * RATE + i] = part[i * 2]
             }
             return all
@@ -305,6 +365,7 @@ class EngineTest(context: Context) {
     }
 }
 
+private fun ms(ns: Long) = number(ns / 1e6)
 private fun number(x: Double) = String.format(Locale.US, "%.1f", x)
 private fun verdict(pass: Boolean, text: String) = (if (pass) "PASS  " else "FAIL  ") + text
 

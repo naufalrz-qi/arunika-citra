@@ -1,8 +1,10 @@
 package id.arunika.citra.engine
 
 import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.RATE
 import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.itemsAt
+import id.arunika.citra.core.videoNeeds
 import id.arunika.citra.core.videosAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -123,5 +125,48 @@ class MeasureTest {
         assertEquals(5, all.count { it.type == LayerType.TEXT || it.type == LayerType.SHAPE })
         assertEquals(1, all.count { it.mask != null }); assertEquals(1, all.count { it.type == LayerType.ADJUSTMENT })
         assertEquals("semua layer tampil dari awal sampai akhir", listOf(9, 9), listOf(0L, p.duration - p.frame).map { p.itemsAt("root", it).size })
+    }
+
+    @Test fun `dua klip uji bersambung dari tengah file, dan yang kedua dua kali lebih cepat`() {
+        val p = cutScene("x")
+        assertEquals(CUT_FRAMES * p.frame, p.duration)
+        fun frames(n: Int) = p.videoNeeds("root", n * p.frame).map { (it.source / p.frame).toInt() }
+        assertEquals(listOf(60), frames(0)); assertEquals(listOf(284 + 60), frames(284))
+        assertEquals("di tengah transisi keduanya tampil", listOf(360, 600), frames(300))
+        assertEquals(listOf(600 + 2 * 100), frames(400)); assertEquals(listOf(600 + 2 * 299), frames(599))
+    }
+
+    @Test fun `ukuran preview dan proxy genap dengan sisi pendek 540`() {
+        assertEquals(540 to 960, smallSize(1080, 1920)); assertEquals(960 to 540, smallSize(3840, 2160))
+        assertEquals(540 to 540, smallSize(1000, 1000)); assertEquals("sangat lebar", 1920 to 480, smallSize(4000, 1000))
+        for (w in 700..900 step 7) smallSize(w, 1601).let { (a, b) -> assertTrue("$a x $b", a % 2 == 0 && b % 2 == 0) }
+    }
+
+    @Test fun `jam diam sampai suara terdengar, lalu mengikuti suara`() {
+        val c = SoundClock(5 * SECOND)
+        assertEquals(5 * SECOND, c.at(123_000_000_000))
+        // Sampel ke-4800, yaitu 0,1 detik sesudah mulai, terdengar di detik ke-200.
+        c.hear(4_800, 200_000_000_000)
+        assertEquals(5 * SECOND + SECOND / 10, c.at(200_000_000_000)); assertEquals(6 * SECOND, c.at(200_900_000_000))
+        assertEquals(200_900_000_000, c.due(6 * SECOND))
+        assertEquals("tidak pernah mundur ke sebelum mulai", 5 * SECOND, c.at(199_000_000_000))
+    }
+
+    @Test fun `goyangan kecil diratakan, tetapi suara yang terputus langsung diikuti`() {
+        val c = SoundClock(0)
+        c.hear(0, 1_000_000_000)
+        c.hear(RATE.toLong(), 2_008_000_000)
+        assertEquals("seperempat dari 8 milidetik", 1_002_000_000, c.due(0))
+        c.hear(2L * RATE, 3_502_000_000)
+        assertEquals(1_502_000_000, c.due(0))
+    }
+
+    @Test fun `setelah pindah posisi frame yang dipegang dilupakan`() {
+        val released = mutableListOf<Pair<Int, Boolean>>()
+        val picker = FramePicker { i, show -> released += i to show }
+        picker.offer(0, 0); assertEquals("frame sesudahnya belum terlihat", false, picker.settle(0))
+        picker.reset(); released.clear()
+        picker.offer(7, 900_000); picker.settle(950_000); picker.offer(8, 933_333); picker.settle(950_000); picker.offer(9, 966_666)
+        assertTrue(picker.settle(950_000)); assertEquals(listOf(7 to false, 8 to true), released); assertEquals(933_333, picker.shownUs)
     }
 }

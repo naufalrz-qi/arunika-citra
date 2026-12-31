@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     val app: AppModel by viewModels { viewModelFactory { initializer { AppModel(application) } } }
 
     /** Telepon masuk atau pindah aplikasi: preview berhenti di posisi terakhir, dan proyeknya disimpan. */
-    override fun onStop() { app.editor?.playing = false; app.leave(); super.onStop() }
+    override fun onStop() { app.editor?.playing = false; app.player.pause(); app.leave(); super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
