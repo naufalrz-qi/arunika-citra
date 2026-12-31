@@ -61,8 +61,8 @@ vec3 shift(vec3 c) {
     float s = clamp(chroma / (1.0 - abs(2.0 * light - 1.0)) * (1.0 + band.y), 0.0, 1.0);
     float lift = band.z / 2.0 * min(1.0, chroma * 2.0);
     float l = light + (lift > 0.0 ? 1.0 - light : light) * lift;
-    vec3 k = mod(vec3(0.0, 8.0, 4.0) + h / 30.0, 12.0);
-    return l - s * min(l, 1.0 - l) * max(vec3(-1.0), min(min(k - 3.0, 9.0 - k), vec3(1.0)));
+    vec3 turn = mod(vec3(0.0, 8.0, 4.0) + h / 30.0, 12.0);
+    return l - s * min(l, 1.0 - l) * max(vec3(-1.0), min(min(turn - 3.0, 9.0 - turn), vec3(1.0)));
 }
 
 float mask() {
@@ -103,7 +103,9 @@ uniform int uFrame;
 in vec2 vUv;
 in vec2 vLocal;
 out vec4 result;
-float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
 void main() {
     float t = float(uFrame) / 30.0;
     vec2 p = vLocal * vec2(9.0, 16.0);

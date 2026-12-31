@@ -90,6 +90,18 @@ class MeasureTest {
         assertTrue("nomor frame terakhir muat di kotaknya", TEST_FRAMES <= 1 shl STRIP_BITS)
     }
 
+    /** GPU Mali menolak nama yang dipakai dua kali dalam satu fungsi, termasuk nama di dalam for. Compiler lain meloloskannya. */
+    @Test fun `tidak ada nama yang dipakai dua kali di satu fungsi shader`() {
+        val name = Regex("""\b(?:int|float|bool|[ib]?vec[234]|mat[234])\s+(\w+)\s*(?=[=;,)])""")
+        for ((label, source) in listOf("vertex" to VERTEX, "gambar" to layerShader(false), "video" to layerShader(true), "pola" to TEST_PATTERN)) {
+            // Setiap fungsi ditutup kurung kurawal di awal baris.
+            for (body in source.split("\n}")) {
+                val names = name.findAll(body.lines().filterNot { it.startsWith("uniform") || it.startsWith("in ") || it.startsWith("out ") }.joinToString("\n")).map { it.groupValues[1] }.toList()
+                assertEquals("$label: ${names.groupingBy { it }.eachCount().filter { it.value > 1 }.keys}", names.distinct(), names)
+            }
+        }
+    }
+
     @Test fun `suara yang terlalu keras dipotong`() {
         val out = ShortArray(3)
         toPcm(floatArrayOf(2f, -2f, 0.5f), out, 3)
