@@ -1,6 +1,6 @@
 # Arunika Citra
 
-Editor video untuk Android yang masih dikerjakan. Proyek tersimpan di HP dan bisa berisi video, musik, gambar, teks, dan shape. **Export belum membuat file**.
+Editor video untuk Android yang masih dikerjakan. Proyek tersimpan di HP, bisa berisi video, musik, gambar, teks, dan shape, dan bisa di-export ke galeri.
 
 Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
@@ -17,15 +17,14 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri
 - **Ukuran kanvas** bebas dalam piksel atau rasio, dan bisa diganti di tengah jalan
 - **Undo dan redo** 100 langkah
+- **Export** dari file asli ke 1080p 60 fps, 1080p 30 fps, 720p, seukuran kanvas, atau suara saja (M4A). Hasilnya ada di `Movies/Arunika Citra` atau `Music/Arunika Citra`. Tetap jalan saat aplikasi diminimalkan atau layar mati, dan bisa dibatalkan dari notifikasi
 - **Simpan otomatis**: proyek tersimpan paling lambat 1 detik setelah diedit. Versi sebelumnya disimpan sebagai cadangan, dan dipakai kalau file utamanya rusak
 - **Catatan kejadian** di Settings: waktu buka, simpan, export, dan error. Hanya keluar dari HP kalau dibagikan sendiri
 - **Engine test** di Settings: mesin video yang sama dengan editor (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, menggeser playhead, lalu memeriksa hasilnya sendiri
 
-## Yang masih simulasi
+## Izin
 
-Export hanya menampilkan kemajuan. Tidak ada file yang dibuat.
-
-Aplikasi ini tidak meminta izin apa pun dan tidak memakai internet.
+Aplikasi ini tidak memakai internet, dan hanya bisa membaca file yang dipilih pengguna. Izin yang dipakai hanya untuk export: berjalan di latar belakang, menjaga prosesor tetap menyala saat layar mati, dan menampilkan notifikasi. Izin notifikasi ditanyakan saat export pertama dan boleh ditolak.
 
 ## Penyimpanan proyek
 

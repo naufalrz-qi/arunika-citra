@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
@@ -18,8 +19,10 @@ import id.arunika.citra.core.Project
 import id.arunika.citra.core.ProjectFiles
 import id.arunika.citra.core.toMicros
 import id.arunika.citra.core.unusedUris
+import id.arunika.citra.engine.Export
 import id.arunika.citra.engine.NoSpace
 import id.arunika.citra.engine.Player
+import id.arunika.citra.engine.discardUnfinished
 import id.arunika.citra.engine.makeProxy
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
@@ -120,6 +123,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             log("open", "${ready.size} projects in ${SystemClock.elapsedRealtime() - from} ms")
             // Hanya di sini, saat belum ada riwayat undo yang bisa memanggil filenya kembali.
             letGo(unusedUris(held, all))
+            discardUnfinished(getApplication())
             onScreen {
                 // Pengguna bisa saja sudah membuat proyek baru sebelum daftarnya selesai dibaca.
                 projects = projects + ready.map { it.project }
@@ -140,6 +144,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val leaving = screen
         stack = stack.dropLast(1)
         if (leaving == Screen.EDITOR) { editor?.done(); save(); editor = null; proxies?.cancel(); loadMedia() }
+        if (leaving == Screen.EXPORT && proxies?.isActive == false) makeProxies()
+    }
+
+    /** Proxy yang sedang dibuat dibatalkan dulu, supaya tidak berebut encoder. Dilanjutkan setelah layar export ditutup. */
+    fun export(p: Project, preset: ExportPreset) {
+        viewModelScope.launch { proxies?.cancelAndJoin(); Export.start(getApplication(), p, preset, assets) }
     }
 
     fun open(p: Project) {

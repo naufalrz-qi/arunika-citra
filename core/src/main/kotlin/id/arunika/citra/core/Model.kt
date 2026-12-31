@@ -67,11 +67,13 @@ data class Project(
     fun media(id: String?): Media? = media.find { it.id == id }
 
     /** Media hilang yang benar-benar dipakai di timeline. Export ditahan selama daftar ini berisi. */
-    fun missingMedia(): List<Media> {
+    fun missingMedia(): List<Media> = usedMedia().filter { it.missing }
+
+    fun usedMedia(): List<Media> {
         // Composition yang sudah tidak dipasang di mana pun tetap tersimpan, tetapi isinya tidak ikut diexport.
         fun used(c: Composition): List<String> = c.all.flatMap { l -> listOfNotNull(l.mediaId) + (l.compositionId?.let { used(composition(it)) } ?: emptyList()) }
         val ids = used(root).toSet()
-        return media.filter { it.missing && it.id in ids }
+        return media.filter { it.id in ids }
     }
 
     /** Musik, termasuk composition yang isinya hanya musik. */

@@ -157,11 +157,16 @@ class TimelineTest {
         assertTrue(rejected { p.delete(ROOT, setOf("a")) }.contains("locked"))
     }
 
+    @Test fun `export butuh 1,2 kali perkiraan ukurannya`() {
+        assertEquals(0, missingBytes(100_000_000, 120_000_000)); assertEquals(1, missingBytes(100_000_000, 119_999_999)); assertEquals(120_000_000, missingBytes(100_000_000, 0))
+    }
+
     @Test fun `perkiraan ukuran export sama dengan tabel PRD`() {
         fun mb(e: ExportPreset) = e.estimatedBytes(project(listOf(clip("a", 60.0)))) / 1e6
         near(114.0, mb(ExportPreset.P1080_60), 0.5); near(76.0, mb(ExportPreset.P1080_30), 0.5)
         near(39.0, mb(ExportPreset.P720_30), 0.5); near(1.4, mb(ExportPreset.AUDIO), 0.05)
         assertEquals(720 to 1280, ExportPreset.P720_30.size(project(emptyList())))
+        assertEquals("Fps tetap di 1080p, ikut proyek di ukuran kanvas", listOf(60, 30, 24), listOf(ExportPreset.P1080_60, ExportPreset.P1080_30, ExportPreset.CANVAS).map { it.fps(project(emptyList()).copy(fps = 24)) })
     }
 
     @Test fun `tepi kanan klip utama tidak menempel ke yang ikut bergeser`() {

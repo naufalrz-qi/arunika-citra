@@ -89,14 +89,20 @@ enum class ExportPreset(val label: String, val shortSide: Int, val fps: Int, val
         return even(p.width) to even(p.height)
     }
 
-    fun estimatedBytes(p: Project): Long {
-        // Ukuran bebas dihitung sebanding dengan jumlah pikselnya per detik terhadap 1080p 30 fps.
-        val video = if (this == CANVAS) (bitsPerSecond * (p.width.toDouble() * p.height * p.fps / (1920.0 * 1080 * 30))).toLong() else bitsPerSecond
-        return (video + AUDIO_BITS) / 8 * p.duration / SECOND
-    }
+    fun fps(p: Project): Int = if (fps == 0) p.fps else fps
 
-    private companion object { const val AUDIO_BITS = 192_000L }
+    /** Data gambar per detik. Ukuran bebas dihitung sebanding dengan jumlah pikselnya per detik terhadap 1080p 30 fps. */
+    fun bitRate(p: Project): Long =
+        if (this == CANVAS) (bitsPerSecond * (p.width.toDouble() * p.height * p.fps / (1920.0 * 1080 * 30))).toLong() else bitsPerSecond
+
+    fun estimatedBytes(p: Project): Long = (bitRate(p) + AUDIO_BITS) / 8 * p.duration / SECOND
 }
+
+/** Data suara per detik di hasil export. */
+const val AUDIO_BITS = 192_000
+
+/** Ruang yang masih kurang untuk export, atau 0 kalau cukup. Butuh 1,2 kali perkiraan ukuran filenya. */
+fun missingBytes(estimated: Long, free: Long): Long = (estimated * 12 / 10 - free).coerceAtLeast(0)
 
 /** Satu layer pada waktu [t], atau null kalau sedang tidak tampil. Dipakai untuk mengambil sumber mask. */
 fun Project.itemOf(compId: String, layerId: String, t: Long): DrawItem? {

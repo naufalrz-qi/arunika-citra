@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import id.arunika.citra.core.*
+import id.arunika.citra.engine.Export
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -29,7 +30,7 @@ class FlowTest : Shots() {
     private fun tool(label: String) { ui.onNodeWithText(label).performScrollTo(); tap(label) }
     private fun touch(label: String, block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) { ui.onNodeWithContentDescription(label).performTouchInput(block); ui.waitForIdle() }
 
-    @Test fun `alur utama dari proyek baru sampai simulasi export`() {
+    @Test fun `alur utama dari proyek baru sampai export`() {
         tap("New project"); tap("16:9"); tap("60"); tap("Create project")
         assertEquals(1920 to 60, s.project.width to s.project.fps)
         ui.onNodeWithText("Export").assertIsNotEnabled()
@@ -54,8 +55,8 @@ class FlowTest : Shots() {
         s.seek(s.playhead - SECOND / 2); ui.waitForIdle(); tap("Ease out"); shot("40-alur-keyframe")
         assertEquals(Curve.EaseOut, s.selected!!.track(Prop.OPACITY)[0].curve)
         tap("Close panel"); tap("Deselect"); tap("Export"); shot("41-alur-export")
-        tap("Start simulated export"); ui.mainClock.advanceTimeBy(8000); ui.waitForIdle()
-        ui.onNodeWithText("Simulation complete").assertExists(); tap("Back to editor")
+        // Di komputer tidak ada encoder, jadi export-nya pasti gagal. Yang berhasil diuji di ExportTest.
+        tap("Start export"); serve(); until("export berakhir") { Export.current?.running == false }; tap("Back")
         repeat(30) { s.undo() }; assertTrue("Undo sampai kosong", s.comp.all.isEmpty())
     }
 
@@ -156,10 +157,10 @@ class FlowTest : Shots() {
     }
 
     @Test fun `file hilang menahan export sampai diganti`() {
-        app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsNotEnabled(); tap("Back")
+        app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Start export").assertIsNotEnabled(); tap("Back")
         tap("Choose file"); ui.onNodeWithText("“Opening speech.mp4” is no longer where it was. Choose a replacement file.").assertExists(); ui.onNodeWithText("From phone").assertExists()
         s.runEdit { it.relink("s-hilang", SAMPLE_VIDEOS[3]) }; ui.waitForIdle()
-        assertTrue(s.message!!.contains("is shorter")); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsEnabled()
+        assertTrue(s.message!!.contains("is shorter")); tap("Export"); ui.onNodeWithText("Start export").assertIsEnabled()
     }
 
     @Test fun `putar berhenti di akhir`() { reels(12.5); tap("Play"); ui.mainClock.advanceTimeBy(1500); ui.waitForIdle(); assertEquals(s.duration, s.playhead); assertTrue(!s.playing) }

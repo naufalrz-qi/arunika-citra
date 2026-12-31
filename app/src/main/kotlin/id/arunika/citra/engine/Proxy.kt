@@ -1,6 +1,7 @@
 package id.arunika.citra.engine
 
 import android.content.Context
+import android.media.MediaMuxer
 import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
@@ -43,7 +44,7 @@ fun makeProxy(context: Context, uri: String, size: Pair<Int, Int>, durationUs: L
         val v = VideoSource(context, uri, Handler(callbacks.looper)).also { video = it }
         val plain = Program(VERTEX, layerShader(video = true))
         check(v.next()) { "${v.name} found no frames" }
-        val e = Exporter(g, temp, w, h, v.fps.coerceIn(1, 120), PROXY_BITS, sound = false, keyEvery = 0.5f).also { out = it }
+        val e = Exporter(g, MediaMuxer(temp.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4), w, h, v.fps.coerceIn(1, 120), PROXY_BITS, sound = false, keyEvery = 0.5f).also { out = it }
         GLES30.glDisable(GLES30.GL_BLEND)
         fun send(ns: Long) {
             e.begin(); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); GLES30.glViewport(0, 0, w, h)

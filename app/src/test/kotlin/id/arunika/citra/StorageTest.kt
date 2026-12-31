@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import id.arunika.citra.core.*
+import id.arunika.citra.engine.Export
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -122,7 +123,7 @@ class StorageTest : Shots() {
     }
 
     @Test fun `catatan kejadian berisi buka, simpan, export, dan error, lalu bisa dibagikan`() {
-        reels(); s.split(); pass(300); app.leave(); tap("Export"); tap("Start simulated export"); ui.mainClock.advanceTimeBy(8000); ui.waitForIdle(); app.back(); app.back()
+        reels(); s.split(); pass(300); app.leave(); tap("Export"); tap("Start export"); serve(); until("export berakhir") { Export.current?.running == false }; tap("Back"); app.back()
         app.go(Screen.SETTINGS); ui.waitForIdle(); ui.onNodeWithText("Share log").performScrollTo(); shot("83-pengaturan-catatan"); tap("Share log")
         val text = shadowOf(ui.activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT)!!
         println(text)

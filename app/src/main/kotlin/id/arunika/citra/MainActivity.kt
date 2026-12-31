@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import id.arunika.citra.editor.EditorScreen
+import id.arunika.citra.engine.Export
 import id.arunika.citra.ui.Citra
 import id.arunika.citra.ui.CitraTheme
 import id.arunika.citra.ui.CreateScreen
@@ -39,7 +40,8 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Citra.Base) {
                     Surface(Modifier.safeDrawingPadding(), color = Citra.Base) {
                         BackHandler(app.stack.size > 1) { app.back() }
-                        when (app.screen) {
+                        // Layar export menutupi yang lain sampai hasilnya dilihat, juga setelah aplikasinya ditutup dan dibuka lagi.
+                        when (if (Export.current != null) Screen.EXPORT else app.screen) {
                             Screen.PROJECTS -> ProjectsScreen(app)
                             Screen.CREATE -> CreateScreen(app)
                             Screen.EDITOR -> EditorScreen(app, app.editor!!)

@@ -5,6 +5,7 @@ import android.os.Handler
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.VideoNeed
+import id.arunika.citra.core.frameTicks
 import id.arunika.citra.core.toMicros
 import id.arunika.citra.core.videoNeeds
 import id.arunika.citra.render.Assets
@@ -16,8 +17,11 @@ private const val IDLE = 1
 private const val EARLY = 2
 private const val RETRY_NS = 1_000_000_000L
 
-/** Decoder yang sedang terbuka, satu untuk setiap video yang tampil. Hanya dipakai dari thread GPU. */
-class Videos(private val context: Context, private val assets: Assets, private val callbacks: Handler, private val onFail: (Media, Throwable) -> Unit = { _, _ -> }) {
+/**
+ * Decoder yang sedang terbuka, satu untuk setiap video yang tampil. Hanya dipakai dari thread GPU.
+ * [fps] menentukan jarak antarframe. Kalau kosong, mengikuti proyeknya.
+ */
+class Videos(private val context: Context, private val assets: Assets, private val callbacks: Handler, private val fps: Int? = null, private val onFail: (Media, Throwable) -> Unit = { _, _ -> }) {
     /** [last] memegang gambar terakhir selama penggantinya belum punya gambar. */
     private class Slot(var source: VideoSource) {
         var last: VideoSource? = null
@@ -41,10 +45,12 @@ class Videos(private val context: Context, private val assets: Assets, private v
     /** Decoder yang punya gambar untuk video ini. */
     operator fun get(key: String): VideoSource? = slots[key]?.let { s -> s.source.takeIf { it.filled } ?: s.last }
 
+    private fun frame(p: Project) = frameTicks(fps ?: p.fps)
+
     /** Memasang gambar semua video di frame ke-[n]. False kalau ada yang belum siap dalam [waitNs]. Yang gagal tidak ditunggu. */
     fun show(p: Project, compId: String, n: Long, waitNs: Long): Boolean {
         val began = System.nanoTime()
-        val needs = p.videoNeeds(compId, n * p.frame)
+        val needs = p.videoNeeds(compId, n * frame(p))
         round++
         // Semua diminta dulu baru ditunggu, supaya decoder-nya bekerja bersamaan.
         for (v in needs) slot(p, v, needs).apply { seen = round; early = false; source.prepare(toMicros(v.source)) }
@@ -67,9 +73,9 @@ class Videos(private val context: Context, private val assets: Assets, private v
 
     /** Dipanggil setelah frame ke-[n] tampil: menyiapkan frame berikutnya, dan membuka klip yang tampil dalam satu detik ke depan. */
     fun ahead(p: Project, compId: String, n: Long) {
-        for (v in p.videoNeeds(compId, (n + 1) * p.frame)) slots[v.key]?.takeIf { it.seen == round }?.source?.prepare(toMicros(v.source))
+        for (v in p.videoNeeds(compId, (n + 1) * frame(p))) slots[v.key]?.takeIf { it.seen == round }?.source?.prepare(toMicros(v.source))
         edge = maxOf(edge, n)
-        while (edge < n + p.fps && soon(p, p.videoNeeds(compId, (edge + 1) * p.frame))) edge++
+        while (edge < n + (fps ?: p.fps) && soon(p, p.videoNeeds(compId, (edge + 1) * frame(p)))) edge++
     }
 
     /** Membuka video yang sebentar lagi tampil, langsung di gambar pertamanya. False kalau belum boleh membuka lagi. */

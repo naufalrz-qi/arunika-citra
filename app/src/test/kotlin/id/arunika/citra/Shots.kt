@@ -1,5 +1,7 @@
 package id.arunika.citra
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -16,11 +18,15 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import id.arunika.citra.core.MediaType
+import id.arunika.citra.engine.Export
+import id.arunika.citra.engine.ExportService
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 
@@ -31,7 +37,12 @@ abstract class Shots {
     /** Isi HP sebelum aplikasi dibuka. Lewat disk, jadi setiap test juga melewati jalur simpan dan buka. */
     protected open fun before() = install(sampleProjects())
 
-    @get:Rule(order = 0) val phone = object : ExternalResource() { override fun before() = this@Shots.before() }
+    @get:Rule(order = 0) val phone = object : ExternalResource() { override fun before() {
+        // Export hidup di luar layar, jadi sisa test sebelumnya harus dibuang.
+        Export.current?.finish(); Export.dismiss()
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        this@Shots.before()
+    } }
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
     val app get() = ui.activity.app
 
@@ -49,6 +60,13 @@ abstract class Shots {
             check(System.nanoTime() < limit) { "Terlalu lama: $what\n" + EventLog.read(ui.activity).lines().takeLast(8).joinToString("\n") }
             Thread.sleep(5)
         }
+    }
+
+    /** Menjalankan layanan export yang baru dimulai. Robolectric hanya mencatatnya. */
+    fun serve(): ExportService {
+        var asked: Intent? = null
+        until("layanan export dimulai") { asked = shadowOf(RuntimeEnvironment.getApplication()).nextStartedService; asked != null }
+        return Robolectric.buildService(ExportService::class.java, asked).create().startCommand(0, 1).get()
     }
 
     /** Gambar dan gelombang dibuat di thread lain, jadi ditunggu supaya ikut terfoto. */

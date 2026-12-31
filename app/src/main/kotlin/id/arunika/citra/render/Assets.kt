@@ -51,6 +51,9 @@ class Assets {
     /** Berubah setiap kali ada gambar, font, atau proxy yang selesai dibaca, supaya preview digambar ulang. */
     val loaded: Any get() = listOf(bitmaps.toMap(), proxies.toMap(), typefaces.toMap())
 
+    /** Salinan untuk export: tanpa proxy, dan tidak ikut berubah saat layar lain memuat gambar versi kecilnya. */
+    fun originals(): Assets = Assets().also { it.bitmaps.putAll(bitmaps); it.typefaces.putAll(typefaces) }
+
     /** Font sendiri yang belum selesai dimuat, atau filenya hilang, sementara memakai font bawaan. */
     fun typeface(id: String): Typeface = typefaces[id]
         ?: BUILT_IN_FONTS.find { it.id == id }?.let { b -> Typeface.create(b.family, Typeface.NORMAL).also { typefaces[id] = it } }

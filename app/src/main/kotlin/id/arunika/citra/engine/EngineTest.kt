@@ -1,10 +1,10 @@
 package id.arunika.citra.engine
 
 import android.app.ActivityManager
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.opengl.GLES30
 import android.os.Build
 import android.os.Debug
@@ -12,21 +12,21 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.Process
-import android.provider.MediaStore
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.BuildConfig
-import id.arunika.citra.core.Mixer
+import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.RATE
-import id.arunika.citra.core.strands
 import id.arunika.citra.core.videoNeeds
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.Renderer
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.Locale
@@ -89,7 +89,7 @@ class EngineTest(context: Context) {
             memory.reset()
             val began = System.nanoTime()
             val found = try { body() } catch (e: Stopped) { throw e } catch (e: Throwable) {
-                listOf("FAIL  $e", e.stackTrace.take(8).joinToString("\n") { "  at $it" })
+                listOf("FAIL  $e${e.cause?.let { ", because $it" } ?: ""}", e.stackTrace.take(8).joinToString("\n") { "  at $it" })
             }
             lines[lines.lastIndex] = "\n$name, ${(System.nanoTime() - began) / 1_000_000_000} s, heat ${heat()}"
             lines += found; publish()
@@ -112,7 +112,8 @@ class EngineTest(context: Context) {
                 step("Preview, three videos") { preview(g, surface, testScene(clip.path), TEST_FRAMES, handler, memory) + memory.line(500) }
                 step("Preview, two clips with a transition and 2x speed") { preview(g, surface, cutScene(clip.path), CUT_FRAMES, handler, null) }
                 step("Move the playhead") { scrub(g, handler) }
-                step("Export 1080p") { listOf(render(g, testScene(clip.path), result, 1080, 1920, 10_000_000, handler)) + memory.line(600) }
+                step("Export 1080p") { listOf(export()) + memory.line(600) }
+                g.idle()
                 canSave = result.length() > 0
                 step("Check test video") { inspect(clip, 10 * TEST_FPS, handler) }
                 step("Check export") { inspect(result, TEST_FRAMES, handler) }
@@ -139,9 +140,21 @@ class EngineTest(context: Context) {
         return verdict(frames == TEST_FRAMES, "$frames of $TEST_FRAMES frames, ${number(frames / ((System.nanoTime() - began) / 1e9))} frames per second, ${proxy.length() / 1_000_000} MB")
     }
 
+    /** Export yang sama dengan tombol Export di editor. */
+    private fun export(): String {
+        val began = System.nanoTime()
+        val name = RandomAccessFile(result, "rw").use { f ->
+            renderProject(app, testScene(clip.path), ExportPreset.P1080_30, renderer.assets, f.fd) { if (stopping) throw Stopped(); progress = it }
+        }
+        return speed(name, began, result)
+    }
+
+    private fun speed(encoder: String, began: Long, file: File) =
+        "Encoder $encoder, ${number(TEST_FRAMES / ((System.nanoTime() - began) / 1e9))} frames per second, ${file.length() / 1_000_000} MB"
+
     private fun write(gl: Gl, file: File, w: Int, h: Int, bitRate: Int, draw: (Int) -> Unit, sound: (Long, FloatArray) -> Unit): String {
         val began = System.nanoTime()
-        val out = Exporter(gl, file, w, h, TEST_FPS, bitRate)
+        val out = Exporter(gl, MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4), w, h, TEST_FPS, bitRate)
         try {
             out.begin()
             val block = RATE / TEST_FPS
@@ -155,8 +168,7 @@ class EngineTest(context: Context) {
             }
             gl.finish(); out.finish()
         } finally { out.release() }
-        val fps = TEST_FRAMES / ((System.nanoTime() - began) / 1e9)
-        return "Encoder ${out.name}, ${number(fps)} frames per second, ${file.length() / 1_000_000} MB"
+        return speed(out.name, began, file)
     }
 
     private fun makeClip(gl: Gl): List<String> {
@@ -180,16 +192,6 @@ class EngineTest(context: Context) {
     }
 
     private fun Videos.need(p: Project, n: Long) = check(show(p, "root", n, 5_000_000_000L) && stuck == 0) { "$name gave no picture for frame $n" }
-
-    private fun render(gl: Gl, p: Project, file: File, w: Int, h: Int, bitRate: Int, handler: Handler): String = withVideos(w, h, renderer.assets, handler) { c, videos ->
-        val failed = ArrayList<Exception>()
-        val sound = Mixer(p.strands("root"), { m, from -> AudioSource(from) { it.setDataSource(m.uri) } }) { _, e -> failed += e }
-        try {
-            write(gl, file, w, h, bitRate, { n ->
-                videos.need(p, n.toLong()); c.draw(p, "root", n * p.frame, videos); c.show(w, h); videos.ahead(p, "root", n.toLong())
-            }) { at, mix -> sound.mix(mix, at, mix.size / 2); failed.firstOrNull()?.let { throw it } }
-        } finally { sound.release() }
-    }
 
     private fun preview(gl: Gl, surface: Surface, p: Project, total: Int, handler: Handler, memory: MemoryWatch?): List<String> = withVideos(PREVIEW_WIDTH, PREVIEW_HEIGHT, small, handler) { c, videos ->
         val window = gl.window(surface)
@@ -334,18 +336,9 @@ class EngineTest(context: Context) {
         } finally { source.release() }
     }
 
-    /** Menyalin hasil export ke galeri. Android 10 ke atas tidak butuh izin untuk file buatan aplikasi sendiri. */
+    /** Menyalin hasil export ke galeri. */
     fun saveToGallery() {
-        val video = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "Arunika Citra engine test.mp4"); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Arunika Citra"); put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val store = app.contentResolver
-        val uri = checkNotNull(store.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), video)) { "The gallery refused the file" }
-        try {
-            store.openOutputStream(uri)!!.use { out -> result.inputStream().use { it.copyTo(out) } }
-            store.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) { store.delete(uri, null, null); throw e }
+        intoGallery(app, fileName("Arunika Citra engine test", "mp4"), audio = false) { fd -> result.inputStream().use { it.copyTo(FileOutputStream(fd)) } }
         canSave = false
     }
 
