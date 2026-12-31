@@ -16,6 +16,7 @@ import id.arunika.citra.editor.EditorScreen
 import id.arunika.citra.ui.Citra
 import id.arunika.citra.ui.CitraTheme
 import id.arunika.citra.ui.CreateScreen
+import id.arunika.citra.ui.EngineScreen
 import id.arunika.citra.ui.ExportScreen
 import id.arunika.citra.ui.ProjectsScreen
 import id.arunika.citra.ui.SettingsScreen
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
                             Screen.EDITOR -> EditorScreen(app, app.editor!!)
                             Screen.EXPORT -> ExportScreen(app)
                             Screen.SETTINGS -> SettingsScreen(app)
+                            Screen.ENGINE -> EngineScreen(app)
                         }
                     }
                 }

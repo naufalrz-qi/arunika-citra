@@ -10,7 +10,7 @@ import id.arunika.citra.render.Assets
 import id.arunika.citra.render.Renderer
 import java.util.UUID
 
-enum class Screen { PROJECTS, CREATE, EDITOR, EXPORT, SETTINGS }
+enum class Screen { PROJECTS, CREATE, EDITOR, EXPORT, SETTINGS, ENGINE }
 
 /**
  * Disimpan di ViewModel, jadi editan tidak hilang saat Android membuat ulang layar

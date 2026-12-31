@@ -1,5 +1,6 @@
 package id.arunika.citra.render
 
+import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface
@@ -31,8 +32,10 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toComposeRect
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.core.Adjustment
 import id.arunika.citra.core.ChromaKey
@@ -104,6 +107,19 @@ class Renderer(private val assets: Assets) {
         val w = v(Prop.WIDTH) * canvas.width * scale
         val h = l.text?.let { layout(it, w, it.size * canvas.height * scale).height.toFloat() } ?: (v(Prop.HEIGHT) * canvas.height * scale)
         return Box((v(Prop.X) + item.slide) * canvas.width, v(Prop.Y) * canvas.height, w, h, v(Prop.ROTATION))
+    }
+
+    /**
+     * Isi satu layer teks, shape, atau gambar untuk diunggah ke GPU, dengan tepi kosong [pad] piksel.
+     * Rotasi, opacity, mask, dan warna tidak ikut, karena itu dikerjakan GPU.
+     */
+    fun picture(p: Project, item: DrawItem, canvas: Size, pad: Int): Bitmap {
+        val b = box(item, canvas)
+        val image = ImageBitmap(ceil(b.w).toInt().coerceAtLeast(1) + 2 * pad, ceil(b.h).toInt().coerceAtLeast(1) + 2 * pad)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(image.width.toFloat(), image.height.toFloat())) {
+            translate(pad + b.w / 2, pad + b.h / 2) { content(p, item, Rect(-b.w / 2, -b.h / 2, b.w / 2, b.h / 2), canvas) }
+        }
+        return image.asAndroidBitmap()
     }
 
     /** Menggambar satu frame composition memenuhi [canvas]. */
@@ -318,17 +334,20 @@ class Renderer(private val assets: Assets) {
 }
 
 /** Setiap nilai berkisar -100 sampai 100, dan 0 berarti tidak berubah. Hue dan HSL tidak bisa dihitung dengan matriks. */
-fun colorFilter(a: Adjustment): ColorFilter {
+fun colorFilter(a: Adjustment): ColorFilter = ColorFilter.colorMatrix(ColorMatrix(colorMatrix(a)))
+
+/** Matriks 4 x 5 yang dipakai bersama oleh preview ini dan mesin video. Kolom terakhir dalam skala 0 sampai 255. */
+fun colorMatrix(a: Adjustment): FloatArray {
     val s = 1 + a.saturation / 100f
     val r = 0.213f * (1 - s); val g = 0.715f * (1 - s); val b = 0.072f * (1 - s)
     val c = 1 + a.contrast / 100f
     val offset = 127.5f * (1 - c) + a.brightness * 1.275f
     val warm = c * (1 + a.temperature * 0.003f)
     val cool = c * (1 - a.temperature * 0.003f)
-    return ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    return floatArrayOf(
         (r + s) * warm, g * warm, b * warm, 0f, offset,
         r * c, (g + s) * c, b * c, 0f, offset,
         r * cool, g * cool, (b + s) * cool, 0f, offset,
         0f, 0f, 0f, 1f, 0f,
-    )))
+    )
 }

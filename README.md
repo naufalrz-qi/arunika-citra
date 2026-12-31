@@ -14,6 +14,7 @@ Nama dan ID aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri
 - **Ukuran kanvas** bebas dalam piksel atau rasio, dan bisa diganti di tengah jalan
 - **Undo dan redo** 100 langkah
+- **Engine test** di Settings: mesin video sungguhan (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, lalu memeriksa hasilnya sendiri. Mesin ini belum dipakai editor
 
 ## Yang masih simulasi
 

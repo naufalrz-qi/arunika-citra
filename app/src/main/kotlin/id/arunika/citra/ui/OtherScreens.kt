@@ -1,5 +1,6 @@
 package id.arunika.citra.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.AppModel
 import id.arunika.citra.CrashLog
+import id.arunika.citra.Screen
 import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.count
 import id.arunika.citra.core.resized
@@ -141,10 +143,14 @@ fun SettingsScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) 
             if (text == null) Text("None so far.", color = Citra.Dim) else {
                 Text(text, Modifier.fillMaxWidth().background(Citra.Surround, RoundedCornerShape(6.dp)).padding(12.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis)
                 Wide("Share report") {
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share report"))
+                    shareText(context, text)
                 }
                 Wide("Delete report") { CrashLog.clear(context); crash = null }
             }
+        }
+        Section("Engine test") {
+            Text("Checks whether this phone can play and export three stacked videos with the real video engine.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+            Wide("Open engine test") { app.go(Screen.ENGINE) }
         }
         Section("About") { Text("Arunika Citra ${id.arunika.citra.BuildConfig.VERSION_NAME}, interface prototype. Projects reset to the samples each time the app closes.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim) }
         Gap(12)
@@ -157,5 +163,8 @@ private fun Section(title: String, content: @Composable () -> Unit) = Column {
 }
 
 @Composable
-private fun Wide(label: String, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun Wide(label: String, enabled: Boolean = true, onClick: () -> Unit) =
     OutlinedButton(onClick, Modifier.fillMaxWidth().padding(top = 10.dp).height(46.dp), enabled, shape = RoundedCornerShape(8.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) }
+
+internal fun shareText(context: Context, text: String) =
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share report"))
