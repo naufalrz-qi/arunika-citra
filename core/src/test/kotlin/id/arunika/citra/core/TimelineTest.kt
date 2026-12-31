@@ -93,7 +93,7 @@ class TimelineTest {
 
     @Test fun `snap memilih titik terdekat dalam jangkauan`() {
         val p = project(listOf(clip("a", 4.0))).putMarker(ROOT, Marker("r", 2 * S, "Ketukan"))
-        val points = p.snapPoints(ROOT)
+        val points = p.snapPoints(ROOT, "")
         assertEquals(2 * S, snap(2 * S + 5, points, 10)); assertEquals(3 * S, snap(3 * S, points, 10))
     }
 
@@ -118,5 +118,50 @@ class TimelineTest {
         near(114.0, mb(ExportPreset.P1080_60), 0.5); near(76.0, mb(ExportPreset.P1080_30), 0.5)
         near(39.0, mb(ExportPreset.P720_30), 0.5); near(1.4, mb(ExportPreset.AUDIO), 0.05)
         assertEquals(720 to 1280, ExportPreset.P720_30.size(project(emptyList())))
+    }
+
+    @Test fun `tepi kanan klip utama tidak menempel ke yang ikut bergeser`() {
+        val p = project(listOf(clip("a", 5.0), clip("b", 5.0)), listOf(text("t", 6.0, 1.0), text("u", 1.0, 1.0)))
+        assertEquals(setOf(0L, S, 2 * S), p.snapPoints(ROOT, "a").toSet())
+        assertEquals("Layer bebas boleh menempel ke semuanya", setOf(0L, S, 2 * S, 5 * S, 10 * S), p.snapPoints(ROOT, "t").toSet())
+        assertTrue("Tidak ikut klip, jadi diam di tempat", 6 * S in p.copy(layersFollowClips = false).snapPoints(ROOT, "a"))
+    }
+
+    @Test fun `split sumber mask ditolak dengan alasannya`() {
+        val p = project(listOf(clip("a", 6.0)), listOf(text("t", 0.0, 6.0), clip("v", 6.0).copy(mask = Mask(MaskShape.LAYER, "t"))))
+        assertTrue(rejected { p.split(ROOT, "t", 3 * S) }.contains("mask"))
+        assertEquals("Layer yang memakai mask boleh dipotong", listOf("t", "t"), p.split(ROOT, "v", 3 * S).root.layers.mapNotNull { it.mask?.sourceLayerId })
+    }
+
+    @Test fun `transisi di klip terkunci atau layer bebas ditolak`() {
+        val p = project(listOf(clip("a", 4.0).copy(locked = true), clip("b", 4.0)), listOf(text("t", 0.0, 1.0)))
+        assertTrue(rejected { p.setTransition(ROOT, "a", TransitionType.SLIDE, S) }.contains("terkunci"))
+        assertTrue(rejected { p.setTransition(ROOT, "t", TransitionType.SLIDE, S) }.contains("bersebelahan"))
+    }
+
+    @Test fun `kecepatan dibatasi 25 sampai 400 persen`() {
+        val p = project(listOf(clip("a", 4.0)))
+        assertEquals(listOf(25, 400), listOf(1, 9000).map { p.setSpeed(ROOT, "a", it).root.mainTrack[0].speedPercent })
+    }
+
+    @Test fun `trim kiri layer bebas berhenti di detik 0`() {
+        val l = project(listOf(clip("a", 6.0)), listOf(text("t", 1.0, 2.0))).trimStart(ROOT, "t", -3 * S).root.find("t")!!
+        assertEquals(0L, l.start); assertEquals(3 * S, l.duration(30))
+    }
+
+    @Test fun `musik diam di tempat saat klip sebelumnya dipendekkan`() {
+        val music = Layer("lagu", LayerType.AUDIO, "lagu", sourceOut = 2 * S, start = 5 * S, mediaId = "m")
+        val p = project(listOf(clip("a", 4.0), clip("b", 4.0)), listOf(music, text("t", 5.0, 1.0))).trimEnd(ROOT, "a", -S)
+        near(5.0, p.at("lagu")); near(4.0, p.at("t"))
+    }
+
+    @Test fun `hanya file hilang yang dipakai yang menahan export`() {
+        val lost = Media("lost", MediaType.VIDEO, "hilang.mp4", "x", 9 * S, missing = true)
+        val base = project(listOf(clip("a", 3.0), clip("b", 3.0))).let { it.copy(media = it.media + lost) }
+        assertEquals(0, base.missingMedia().size)
+        val p = base.change(ROOT, "b") { it.copy(mediaId = "lost") }
+        val (g, id) = p.group(ROOT, setOf("b"), "G")
+        assertEquals(1, p.missingMedia().size); assertEquals("Di dalam composition juga dihitung", 1, g.missingMedia().size)
+        assertEquals("Composition yang sudah dihapus tidak dihitung", 0, g.delete(ROOT, setOf(id)).project.missingMedia().size)
     }
 }

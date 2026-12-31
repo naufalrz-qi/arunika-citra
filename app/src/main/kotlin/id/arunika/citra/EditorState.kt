@@ -24,7 +24,7 @@ class EditorState(project: Project) {
         private set
     val compId: String get() = path.last()
     val comp: Composition get() = project.composition(compId)
-    val duration: Long get() = comp.duration(project.fps)
+    val duration: Long get() = project.durationOf(comp)
 
     var playhead by mutableLongStateOf(0L)
         private set
@@ -50,13 +50,21 @@ class EditorState(project: Project) {
     /** Waktu playhead dari awal layer yang dipilih, selalu di dalam layer. */
     val local: Long get() {
         val l = selected ?: return 0
-        return (now - comp.startOf(l.id, project.fps)).coerceIn(0, l.duration(project.fps) - project.frame)
+        return (shown - comp.startOf(l.id, project.fps)).coerceIn(0, l.duration(project.fps) - project.frame)
     }
     val now: Long get() = floorToFrame(playhead, project.fps)
     val playheadOnSelected: Boolean get() = selected?.let { l ->
-        val s = comp.startOf(l.id, project.fps); now >= s && now < s + l.duration(project.fps)
+        val s = comp.startOf(l.id, project.fps); shown >= s && shown < s + l.duration(project.fps)
     } ?: false
-    val videosNow by derivedStateOf { this.project.videosAt(compId, now) }
+    /** Frame yang terlihat di preview. Di ujung timeline, frame terakhir ditahan supaya gambarnya tidak hilang. */
+    val shown: Long get() = now.coerceAtMost((duration - project.frame).coerceAtLeast(0))
+    val videosNow by derivedStateOf { this.project.videosAt(compId, shown) }
+
+    /** Waktu yang diubah saat mengedit di playhead: keyframe yang ada di frame ini, atau frame ini sendiri. */
+    fun keyTime(group: PropGroup): Long = selected?.keyAt(group, local, project.fps) ?: local
+
+    /** Nilai yang beranimasi hanya bisa diubah di titik yang terlihat, yaitu saat playhead ada di layernya. */
+    fun canEdit(group: PropGroup): Boolean = playheadOnSelected || selected?.isAnimated(group) != true
 
     fun seek(t: Long) { playhead = t.coerceIn(0, duration) }
 

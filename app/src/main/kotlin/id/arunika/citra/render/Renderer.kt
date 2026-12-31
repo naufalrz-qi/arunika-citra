@@ -215,7 +215,7 @@ class Renderer(private val assets: Assets) {
 
     /** Chroma key asli butuh mesin video. Di sini hanya latar klip "Layar hijau" yang memudar. */
     private fun greenAlpha(m: Media, key: ChromaKey?): Float =
-        if (key == null || m.uri != "contoh:hijau") 1f else (1f - (key.tolerance - 0.1f) / (0.05f + key.softness)).coerceIn(0f, 1f)
+        if (key == null || key.color != ChromaKey().color || m.uri != "contoh:hijau") 1f else (1f - (key.tolerance - 0.1f) / (0.05f + key.softness)).coerceIn(0f, 1f)
 
     private fun DrawScope.sourceClock(t: Float, area: Size) {
         val px = minOf(area.width, area.height) * 0.045f

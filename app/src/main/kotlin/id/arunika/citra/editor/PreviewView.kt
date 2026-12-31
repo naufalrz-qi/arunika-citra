@@ -39,7 +39,9 @@ import id.arunika.citra.Panel
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.Prop
+import id.arunika.citra.core.PropGroup
 import id.arunika.citra.core.SMOOTH_VIDEO_LIMIT
+import id.arunika.citra.core.group
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.setValue
@@ -69,7 +71,8 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
                     val canvas = size.toSize()
                     val id = s.selected?.takeIf { it.isVisual && s.playheadOnSelected && it.type != LayerType.ADJUSTMENT }?.id
                     val from = id?.let { s.comp.find(it) }
-                    val local = s.local
+                    val times = PropGroup.entries.associateWith(s::keyTime)
+                    fun time(prop: Prop) = times.getValue(prop.group)
                     var pan = Offset.Zero
                     var zoom = 1f
                     var turn = 0f
@@ -79,7 +82,7 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
                         pan += e.calculatePan(); zoom *= e.calculateZoom(); turn += e.calculateRotation()
                         if (!moved && (pan.getDistance() > viewConfiguration.touchSlop || abs(zoom - 1) > 0.04f || abs(turn) > 4f)) moved = true
                         if (moved && from != null) {
-                            fun start(prop: Prop) = from.valueAt(prop, local)
+                            fun start(prop: Prop) = from.valueAt(prop, time(prop))
                             var x = start(Prop.X) + pan.x / canvas.width
                             var y = start(Prop.Y) + pan.y / canvas.height
                             guideX = abs(x - 0.5f) < GUIDE; guideY = abs(y - 0.5f) < GUIDE
@@ -90,9 +93,9 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
                             if (abs(angle - near) < 3f) angle = near
                             s.liveSelected {
                                 var l = it
-                                if (pan != Offset.Zero) l = l.setValue(Prop.X, local, x).setValue(Prop.Y, local, y)
-                                if (zoom != 1f) l = l.setValue(Prop.SCALE, local, start(Prop.SCALE) * zoom)
-                                if (turn != 0f) l = l.setValue(Prop.ROTATION, local, angle)
+                                if (pan != Offset.Zero) l = l.setValue(Prop.X, time(Prop.X), x).setValue(Prop.Y, time(Prop.Y), y)
+                                if (zoom != 1f) l = l.setValue(Prop.SCALE, time(Prop.SCALE), start(Prop.SCALE) * zoom)
+                                if (turn != 0f) l = l.setValue(Prop.ROTATION, time(Prop.ROTATION), angle)
                                 l
                             }
                         }
@@ -100,7 +103,7 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
                     } while (e.changes.any { it.pressed })
                     guideX = false; guideY = false
                     if (moved) s.done() else {
-                        val hit = s.project.itemsAt(s.compId, s.now).lastOrNull {
+                        val hit = s.project.itemsAt(s.compId, s.shown).lastOrNull {
                             it.layer.type != LayerType.ADJUSTMENT && renderer.box(it, canvas).contains(down.position, 8.dp.toPx())
                         }
                         if (hit != null) s.select(hit.layer.id) else if (!s.multiSelect) s.clearSelection()
@@ -108,9 +111,9 @@ fun PreviewView(s: EditorState, renderer: Renderer, modifier: Modifier = Modifie
                 }
             },
     ) {
-        with(renderer) { drawFrame(s.project, s.compId, s.now) }
+        with(renderer) { drawFrame(s.project, s.compId, s.shown) }
         if (!s.playing) for (id in s.selection) {
-            val item: DrawItem = s.project.itemOf(s.compId, id, s.now) ?: continue
+            val item: DrawItem = s.project.itemOf(s.compId, id, s.shown) ?: continue
             if (!item.layer.isVisual || item.layer.type == LayerType.ADJUSTMENT) continue
             val b = renderer.box(item, size)
             withTransform({ translate(b.cx, b.cy); rotate(b.rotation, Offset.Zero) }) {

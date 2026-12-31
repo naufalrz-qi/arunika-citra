@@ -32,9 +32,11 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,26 +142,32 @@ fun NumberRow(
     trailing: (@Composable () -> Unit)? = null,
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
+    enabled: Boolean = true,
 ) {
     var typing by remember { mutableStateOf(false) }
-    val shown = String.format(INDONESIA, "%.${decimals}f", value).let { if (it.trimStart('-').all { c -> c in "0," }) it.trimStart('-') else it }
+    // Slider yang hilang saat masih ditahan tidak mengirim tanda selesai, jadi gesturnya ditutup di sini.
+    var held by remember { mutableStateOf(false) }
+    val done by rememberUpdatedState(onDone)
+    DisposableEffect(Unit) { onDispose { if (held) done() } }
+    fun format(v: Float) = String.format(INDONESIA, "%.${decimals}f", v)
+    val shown = format(value).let { if (it.trimStart('-').all { c -> c in "0," }) it.trimStart('-') else it }
     Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(84.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Bright, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Slider(
-            value.coerceIn(range), onChange, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range, onValueChangeFinished = onDone,
+            value.coerceIn(range), { held = true; onChange(it) }, Modifier.weight(1f).semantics { contentDescription = label }, enabled, range, onValueChangeFinished = { held = false; onDone() },
             colors = SliderDefaults.colors(thumbColor = Citra.Bright, activeTrackColor = Citra.Bright, inactiveTrackColor = Citra.Control),
         )
         Text(
             "$shown$unit",
             Modifier.padding(start = 8.dp).widthIn(min = 58.dp).clip(RoundedCornerShape(6.dp))
-                .clickable(onClickLabel = "Ketik $label") { typing = true }.padding(horizontal = 6.dp, vertical = 9.dp),
-            style = MaterialTheme.typography.bodyMedium, color = Citra.Bright, textAlign = TextAlign.End, maxLines = 1,
+                .clickable(enabled, onClickLabel = "Ketik $label") { typing = true }.padding(horizontal = 6.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.bodyMedium, color = if (enabled) Citra.Bright else Citra.Dim, textAlign = TextAlign.End, maxLines = 1,
         )
         trailing?.invoke()
     }
     if (typing) AskDialog(
         "Ketik $label", shown, "Terapkan", KeyboardType.Decimal,
-        hint = "${typeRange.start.toInt()} sampai ${typeRange.endInclusive.toInt()}$unit",
+        hint = "${format(typeRange.start)} sampai ${format(typeRange.endInclusive)}$unit",
         valid = { it.replace(',', '.').toFloatOrNull()?.let { v -> v in typeRange } == true },
         onDismiss = { typing = false },
     ) { onChange(it.replace(',', '.').toFloat()); onDone(); typing = false }
@@ -204,8 +212,8 @@ fun Swatches(selected: Long?, allowNone: Boolean = false, onPick: (Long?) -> Uni
 }
 
 @Composable
-fun Note(text: String, modifier: Modifier = Modifier, color: Color = Citra.Dim) =
-    Text(text, modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color)
+fun Note(text: String, color: Color = Citra.Dim) =
+    Text(text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color)
 
 @Composable
 fun Gap(h: Int) = Spacer(Modifier.height(h.dp))

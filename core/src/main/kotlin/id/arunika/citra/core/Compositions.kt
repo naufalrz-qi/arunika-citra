@@ -70,7 +70,7 @@ fun Project.group(compId: String, ids: Set<String>, name: String): Pair<Project,
         }
     }
     // Panjang klip luar mengikuti isi yang sebenarnya, supaya nanti tidak dianggap sudah di-trim.
-    val length = p.composition(inner.id).duration(fps)
+    val length = p.durationOf(p.composition(inner.id))
     return p.edit(compId) { k -> k.mapLayers { if (it.id == clip.id) it.copy(sourceOut = length) else it } } to clip.id
 }
 
@@ -88,7 +88,7 @@ fun Project.insertComposition(compId: String, sourceId: String, at: Long): Pair<
     val used = compositions.any { c -> c.all.any { it.compositionId == sourceId } }
     val (p, id) = if (used) cloneComposition(sourceId) else this to sourceId
     val inner = p.composition(id)
-    val layer = Layer(newId(), LayerType.COMPOSITION, inner.name, sourceOut = inner.duration(fps).coerceAtLeast(frame), start = at, compositionId = id)
+    val layer = Layer(newId(), LayerType.COMPOSITION, inner.name, sourceOut = p.durationOf(inner).coerceAtLeast(frame), start = at, compositionId = id)
     return p.addLayer(compId, layer) to layer.id
 }
 

@@ -77,6 +77,8 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel) = Column(Modifier.fil
                 Panel.MARKER -> MarkerPanel(s)
                 else -> if (l != null) {
                     if (l.locked) Note("Layer ini terkunci. Buka kuncinya di daftar layer untuk mengubahnya.", color = Citra.Alert)
+                    val animates = panel == Panel.KEYFRAME || l.keyframes.isNotEmpty() && (panel == Panel.TRANSFORM || panel == Panel.COLOR || panel == Panel.AUDIO)
+                    if (animates && !s.playheadOnSelected) Note("Playhead di luar layer ini. Geser ke dalamnya untuk mengatur keyframe.", color = Citra.Alert)
                     when (panel) {
                         Panel.SPEED -> SpeedPanel(s, l)
                         Panel.TRANSITION -> TransitionPanel(s, l)
@@ -118,11 +120,12 @@ private fun title(p: Panel) = when (p) {
 /** Menambah atau menghapus keyframe di playhead. Kuning penuh berarti ada keyframe tepat di titik ini. */
 @Composable
 fun KeyToggle(s: EditorState, l: Layer, group: PropGroup) {
-    val on = l.keyTimes(group).contains(s.local)
+    val at = l.keyAt(group, s.local, s.project.fps).takeIf { s.playheadOnSelected }
+    val on = at != null
     val label = if (on) "Hapus keyframe ${groupName(group)}" else "Tambah keyframe ${groupName(group)}"
-    IconAction(if (on) Icons.KeyframeOn else Icons.Keyframe, label, Modifier.size(40.dp), tint = if (on || l.isAnimated(group)) Citra.Sun else Citra.Dim) {
+    IconAction(if (on) Icons.KeyframeOn else Icons.Keyframe, label, Modifier.size(40.dp), enabled = s.playheadOnSelected && !l.locked, tint = if (on || l.isAnimated(group)) Citra.Sun else Citra.Dim) {
         val t = s.local
-        s.editSelected { if (on) it.removeKey(group, t) else it.addKey(group, t) }
+        s.editSelected { if (at != null) it.removeKey(group, at) else it.addKey(group, t) }
     }
 }
 
@@ -141,11 +144,11 @@ private fun PropRow(
     s: EditorState, l: Layer, label: String, prop: Prop, range: ClosedFloatingPointRange<Float>, unit: String = "", factor: Float = 100f,
     group: PropGroup? = null, typeRange: ClosedFloatingPointRange<Float> = range,
 ) {
-    val local = s.local
+    val t = s.keyTime(prop.group)
     NumberRow(
-        label, l.valueAt(prop, local) * factor, range, unit, typeRange = typeRange,
+        label, l.valueAt(prop, t) * factor, range, unit, typeRange = typeRange,
         trailing = { if (group != null) KeyToggle(s, l, group) else Box(Modifier.size(40.dp)) },
-        onChange = { v -> s.liveSelected { it.setValue(prop, local, v / factor) } }, onDone = { s.done() },
+        onChange = { v -> s.liveSelected { it.setValue(prop, t, v / factor) } }, onDone = { s.done() }, enabled = s.canEdit(prop.group),
     )
 }
 
@@ -153,12 +156,12 @@ private fun PropRow(
 private fun TransformPanel(s: EditorState, l: Layer) {
     if (l.type != LayerType.ADJUSTMENT) {
         ChoiceRow {
-            Choice("Tengahkan", false) { val t = s.local; s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
+            Choice("Tengahkan", false, enabled = s.canEdit(PropGroup.POSITION)) { val t = s.keyTime(PropGroup.POSITION); s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
             val m = s.project.media(l.mediaId)
             val fits = when { m != null -> s.project.fitted(m) to s.project.fitted(m, fill = true); l.type == LayerType.COMPOSITION -> (1f to 1f) to (1f to 1f); else -> null }
-            fun size(v: Pair<Float, Float>) { val t = s.local; s.editSelected { it.setValue(Prop.WIDTH, t, v.first).setValue(Prop.HEIGHT, t, v.second).setValue(Prop.SCALE, t, 1f) } }
-            if (fits != null) { Choice("Muat utuh", false) { size(fits.first) }; Choice("Penuhi kanvas", false) { size(fits.second) } }
-            Choice("Luruskan", false) { val t = s.local; s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
+            fun size(v: Pair<Float, Float>) { val t = s.keyTime(PropGroup.SIZE); s.editSelected { it.setValue(Prop.WIDTH, t, v.first).setValue(Prop.HEIGHT, t, v.second).setValue(Prop.SCALE, t, 1f) } }
+            if (fits != null) { Choice("Muat utuh", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Choice("Penuhi kanvas", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
+            Choice("Luruskan", false, enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
         }
         PropRow(s, l, "Skala", Prop.SCALE, 5f..300f, "%", group = PropGroup.SIZE, typeRange = 0f..1000f)
         PropRow(s, l, "Posisi X", Prop.X, 0f..100f, "%", group = PropGroup.POSITION, typeRange = -400f..500f)
@@ -175,24 +178,26 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
     val groups = l.keyGroups()
     if (s.keyGroup !in groups) s.keyGroup = groups.first()
     val group = s.keyGroup
-    val times = l.keyTimes(group).filter { it in 0..l.duration(s.project.fps) }
+    val all = l.keyTimes(group)
+    val times = all.filter { it in 0..l.duration(s.project.fps) }.map { l.keyFrame(it, s.project.fps) }.distinct()
     val start = s.comp.startOf(l.id, s.project.fps)
     val local = s.local
-    val on = local in times
+    val at = l.keyAt(group, local, s.project.fps).takeIf { s.playheadOnSelected }
+    val on = at != null
     ChoiceRow { for (g in groups) Choice(groupName(g), g == group, icon = if (l.isAnimated(g)) Icons.KeyframeOn else null) { s.keyGroup = g } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val before = times.lastOrNull { it < local }
         val after = times.firstOrNull { it > local }
         IconAction(Icons.Prev, "Keyframe sebelumnya", enabled = before != null) { s.seek(start + before!!) }
-        Choice(if (on) "Hapus keyframe" else "Tambah keyframe", false, Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked) {
-            s.editSelected { if (on) it.removeKey(group, local) else it.addKey(group, local) }
+        Choice(if (on) "Hapus keyframe" else "Tambah keyframe", false, Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked && s.playheadOnSelected) {
+            s.editSelected { if (at != null) it.removeKey(group, at) else it.addKey(group, local) }
         }
         IconAction(Icons.Next, "Keyframe berikutnya", enabled = after != null) { s.seek(start + after!!) }
     }
-    val all = l.keyTimes(group)
-    val from = all.lastOrNull { it <= local }
-    val to = all.firstOrNull { it > local }
+    val from = all.lastOrNull { it <= (at ?: local) }
+    val to = all.firstOrNull { it > (at ?: local) }
     if (from == null || to == null) {
+        if (!s.playheadOnSelected) return
         Note(
             when {
                 times.isEmpty() -> "Tambah keyframe di sini, geser playhead, lalu ubah nilainya. Gerakan di antaranya dibuat otomatis."
@@ -464,7 +469,7 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
         3 -> {
             val list = s.project.compositions.filter { it.id != s.project.rootCompositionId }
             if (list.isEmpty()) Note("Belum ada composition. Pilih beberapa klip atau layer, lalu ketuk Gabungkan.")
-            else ChoiceRow { for (c in list) IconCard(Icons.Group, c.name, shortSeconds(c.duration(s.project.fps))) { s.insertComposition(c.id) } }
+            else ChoiceRow { for (c in list) IconCard(Icons.Group, c.name, shortSeconds(s.project.durationOf(c))) { s.insertComposition(c.id) } }
         }
     }
     if (tab == 0) Note("Prototype ini memakai klip contoh. Impor video asli menunggu mesin video.")

@@ -19,6 +19,8 @@ enum class PropGroup(val props: List<Prop>) {
     ADJUSTMENT(listOf(Prop.BRIGHTNESS, Prop.CONTRAST, Prop.SATURATION, Prop.TEMPERATURE)),
 }
 
+val Prop.group: PropGroup get() = PropGroup.entries.first { this in it.props }
+
 sealed interface Curve {
     /** Nilainya ditahan sampai keyframe berikutnya. */
     data object Hold : Curve
@@ -99,6 +101,12 @@ fun Layer.track(prop: Prop): List<Keyframe> = keyframes.filter { it.prop == prop
 fun Layer.isAnimated(group: PropGroup): Boolean = keyframes.any { it.prop in group.props }
 fun Layer.keyTimes(group: PropGroup): List<Long> =
     keyframes.filter { it.prop in group.props }.map { it.time }.distinct().sorted()
+
+/** Frame tempat keyframe di [time] terlihat. Keyframe tepat di ujung layer terlihat di frame terakhirnya. */
+fun Layer.keyFrame(time: Long, fps: Int): Long = floorToFrame(if (time == duration(fps)) time - 1 else time, fps)
+
+/** Waktu keyframe yang terlihat di frame [local], atau null kalau tidak ada. */
+fun Layer.keyAt(group: PropGroup, local: Long, fps: Int): Long? = keyTimes(group).lastOrNull { keyFrame(it, fps) == local }
 
 /** Nilai pada [local] (dihitung dari awal layer). Keyframe yang tersembunyi tetap ikut dihitung. */
 fun Layer.valueAt(prop: Prop, local: Long): Float {

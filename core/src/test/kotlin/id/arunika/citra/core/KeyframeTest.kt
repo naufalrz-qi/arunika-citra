@@ -86,4 +86,20 @@ class KeyframeTest {
         val a = clip("a", 4.0).copy(fadeIn = S, fadeOut = 2 * S)
         near(0.5f, a.gainAt(S / 2, 30)); near(1f, a.gainAt(3 * S / 2, 30)); near(0.5f, a.gainAt(3 * S, 30))
     }
+
+    @Test fun `keyframe setelah ganti kecepatan jatuh di batas frame dan tidak dobel`() {
+        val f = frameTicks(30)
+        fun keys(vararg frames: Int, speed: Int) = project(listOf(clip("a", 6.0).copy(keyframes = frames.map { Keyframe(Prop.OPACITY, it * f, it / 100f) })))
+            .setSpeed(ROOT, "a", speed).root.find("a")!!.track(Prop.OPACITY)
+        assertEquals(listOf(0L, 8 * f), keys(0, 15, speed = 200).map { it.time })
+        assertEquals("Yang terakhir dipakai", listOf(0.01f), keys(0, 1, speed = 400).map { it.value })
+    }
+
+    @Test fun `keyframe di ujung klip dan di tengah frame tetap bisa ditemukan`() {
+        val f = frameTicks(30)
+        val l = clip("a", 2.0).copy(keyframes = listOf(Keyframe(Prop.OPACITY, 0, 0f), Keyframe(Prop.OPACITY, 10 * f + f / 2, 0.5f), Keyframe(Prop.OPACITY, 2 * S, 1f)))
+        assertEquals(2 * S, l.keyAt(PropGroup.OPACITY, 2 * S - f, 30))
+        assertEquals(10 * f + f / 2, l.keyAt(PropGroup.OPACITY, 10 * f, 30))
+        assertEquals(null, l.keyAt(PropGroup.OPACITY, 11 * f, 30)); assertEquals(null, l.keyAt(PropGroup.ROTATION, 0, 30))
+    }
 }

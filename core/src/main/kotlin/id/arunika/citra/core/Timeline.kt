@@ -3,7 +3,7 @@ package id.arunika.citra.core
 import kotlin.math.abs
 
 /** Panjang isi composition saat dipakai sebagai klip. Isi yang kosong tetap dihitung 1 frame. */
-private fun Project.contentLength(c: Composition): Long = c.duration(fps).coerceAtLeast(frame)
+private fun Project.contentLength(c: Composition): Long = durationOf(c).coerceAtLeast(frame)
 
 /** Batas akhir sumber sebuah layer, atau null kalau boleh dipanjangkan bebas. */
 fun Project.sourceLimit(l: Layer): Long? = when (l.type) {
@@ -45,13 +45,13 @@ private fun Project.settle(before: Composition, after: Composition): Composition
     val shifted = after.layers.map { l ->
         val a = old[l.anchorClipId]
         val b = new[l.anchorClipId]
-        val start = if (layersFollowClips && l.type != LayerType.AUDIO && a != null && b != null) l.start + b - a else l.start
+        val start = if (layersFollowClips && a != null && b != null) l.start + b - a else l.start
         l.copy(start = start.coerceAtLeast(0))
     }
-    // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya.
+    // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya. Musik tidak pernah menempel, jadi tetap di tempat.
     val anchored = shifted.map { l ->
         val clip = after.mainTrack.find { l.start >= new.getValue(it.id) && l.start < new.getValue(it.id) + it.duration(fps) }
-        l.copy(anchorClipId = if (l.type == LayerType.AUDIO) null else clip?.id)
+        l.copy(anchorClipId = if (isAudio(l)) null else clip?.id)
     }
     val transitions = after.transitions.mapNotNull { t ->
         val i = after.mainTrack.indexOfFirst { it.id == t.leftId }
@@ -83,6 +83,9 @@ fun Project.change(compId: String, layerId: String, f: (Layer) -> Layer): Projec
 fun Project.split(compId: String, layerId: String, at: Long): Project {
     val c = composition(compId)
     val l = c.require(layerId)
+    c.all.find { it.mask?.sourceLayerId == layerId }?.let {
+        throw EditRejected("“${l.name}” dipakai sebagai mask di “${it.name}”. Potong “${it.name}” saja, atau lepas mask-nya dulu.")
+    }
     val local = roundToFrame(at, fps) - c.startOf(layerId, fps)
     if (local < frame || local > l.duration(fps) - frame) {
         throw EditRejected("Geser playhead ke tengah “${l.name}” untuk memotongnya.")
@@ -138,7 +141,9 @@ fun Project.trimEnd(compId: String, layerId: String, delta: Long): Project {
 fun Project.setSpeed(compId: String, layerId: String, percent: Int): Project {
     val p = percent.coerceIn(25, 400)
     return change(compId, layerId) { l ->
-        l.copy(speedPercent = p, keyframes = l.keyframes.map { it.copy(time = it.time * l.speedPercent / p) })
+        // Dibulatkan ke frame supaya bisa dipilih lagi. Kalau dua keyframe jatuh di frame yang sama, yang terakhir dipakai.
+        val keys = l.keyframes.sortedBy { it.time }.map { it.copy(time = roundToFrame(it.time * l.speedPercent / p, fps)) }
+        l.copy(speedPercent = p, keyframes = keys.associateBy { it.prop to it.time }.values.toList())
     }
 }
 
@@ -168,8 +173,9 @@ fun Project.addLayer(compId: String, layer: Layer): Project = edit(compId) { it.
 
 fun Project.setTransition(compId: String, leftId: String, type: TransitionType?, duration: Long): Project {
     val c = composition(compId)
+    c.require(leftId)
     val i = c.mainTrack.indexOfFirst { it.id == leftId }
-    val right = c.mainTrack.getOrNull(i + 1) ?: throw EditRejected("Transisi butuh dua klip utama yang bersebelahan.")
+    val right = c.mainTrack.getOrNull(i + 1)?.takeIf { i >= 0 } ?: throw EditRejected("Transisi butuh dua klip utama yang bersebelahan.")
     if (type != null && maxTransition(c.mainTrack[i], right) < frame) throw EditRejected("Klipnya terlalu pendek untuk diberi transisi.")
     return edit(compId) { k ->
         val rest = k.transitions.filterNot { it.leftId == leftId }
@@ -185,9 +191,15 @@ fun Project.removeMarker(compId: String, id: String): Project =
     edit(compId) { c -> c.copy(markers = c.markers.filterNot { it.id == id }) }
 
 /** Titik yang boleh ditempeli: tepi klip dan layer, marker, awal proyek, dan [extra] (misalnya playhead). */
-fun Project.snapPoints(compId: String, exceptId: String? = null, extra: List<Long> = emptyList()): List<Long> {
+/**
+ * Titik yang bisa ditempeli saat [exceptId] digeser atau di-trim. Kalau itu klip utama, klip setelahnya dan
+ * layer yang menempel di sana ikut bergeser bersama tepinya, jadi tidak bisa dijadikan patokan.
+ */
+fun Project.snapPoints(compId: String, exceptId: String, extra: List<Long> = emptyList()): List<Long> {
     val c = composition(compId)
-    val edges = c.all.filter { it.id != exceptId }.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) }
+    val after = c.mainTrack.dropWhile { it.id != exceptId }.drop(1).map { it.id }.toSet()
+    val moving = after + exceptId
+    val edges = c.all.filter { it.id !in moving && !(layersFollowClips && it.anchorClipId in after) }.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) }
     return (edges + c.markers.map { it.time } + extra + 0L).distinct()
 }
 

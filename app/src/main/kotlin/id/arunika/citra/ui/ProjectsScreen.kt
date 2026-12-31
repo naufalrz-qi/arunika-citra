@@ -118,8 +118,8 @@ private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
 }
 
 @Composable
-fun Thumbnail(renderer: Renderer, p: Project, modifier: Modifier = Modifier) = Canvas(
-    modifier.aspectRatio(p.width.toFloat() / p.height, matchHeightConstraintsFirst = p.height > p.width).clip(RoundedCornerShape(4.dp)).background(Citra.Surround).clipToBounds(),
+fun Thumbnail(renderer: Renderer, p: Project) = Canvas(
+    Modifier.aspectRatio(p.width.toFloat() / p.height, matchHeightConstraintsFirst = p.height > p.width).clip(RoundedCornerShape(4.dp)).background(Citra.Surround).clipToBounds(),
 ) { with(renderer) { drawFrame(p, p.rootCompositionId, floorToFrame(p.duration * 22 / 100, p.fps)) } }
 
 /** Potongan timeline yang sebenarnya, jadi isi proyek dikenali dari susunannya. */

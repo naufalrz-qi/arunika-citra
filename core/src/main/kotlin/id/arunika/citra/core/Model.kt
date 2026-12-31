@@ -47,15 +47,28 @@ data class Project(
 ) {
     val frame: Long get() = frameTicks(fps)
     val root: Composition get() = composition(rootCompositionId)
-    val duration: Long get() = root.duration(fps)
+    val duration: Long get() = durationOf(root)
     fun composition(id: String): Composition = compositions.first { it.id == id }
     fun findComposition(id: String): Composition? = compositions.find { it.id == id }
     fun media(id: String?): Media? = media.find { it.id == id }
 
     /** Media hilang yang benar-benar dipakai di timeline. Export ditahan selama daftar ini berisi. */
     fun missingMedia(): List<Media> {
-        val used = compositions.flatMap { it.all }.mapNotNull { it.mediaId }.toSet()
-        return media.filter { it.missing && it.id in used }
+        // Composition yang sudah tidak dipasang di mana pun tetap tersimpan, tetapi isinya tidak ikut diexport.
+        fun used(c: Composition): List<String> = c.all.flatMap { l -> listOfNotNull(l.mediaId) + (l.compositionId?.let { used(composition(it)) } ?: emptyList()) }
+        val ids = used(root).toSet()
+        return media.filter { it.missing && it.id in ids }
+    }
+
+    /** Musik, termasuk composition yang isinya hanya musik. */
+    fun isAudio(l: Layer): Boolean =
+        l.type == LayerType.AUDIO || l.compositionId?.let { composition(it).all }?.let { inner -> inner.isNotEmpty() && inner.all { isAudio(it) } } == true
+
+    /** Mengikuti akhir elemen visual terakhir. Musik yang lebih panjang terpotong di titik itu. */
+    fun durationOf(c: Composition): Long {
+        val visual = c.layers.filter { it.type != LayerType.ADJUSTMENT && !isAudio(it) }
+        val counted = if (c.mainTrack.isEmpty() && visual.isEmpty()) c.layers else visual
+        return maxOf(c.mainEnd(fps), counted.maxOfOrNull { it.start + it.duration(fps) } ?: 0)
     }
 }
 
@@ -81,13 +94,6 @@ data class Composition(
 
     fun endOf(id: String, fps: Int): Long = startOf(id, fps) + find(id)!!.duration(fps)
     fun mainEnd(fps: Int): Long = mainTrack.sumOf { it.duration(fps) }
-
-    /** Mengikuti akhir elemen visual terakhir. Musik yang lebih panjang terpotong di titik itu. */
-    fun duration(fps: Int): Long {
-        val visual = layers.filter { it.type != LayerType.AUDIO && it.type != LayerType.ADJUSTMENT }
-        if (mainTrack.isEmpty() && visual.isEmpty()) return layers.maxOfOrNull { it.start + it.duration(fps) } ?: 0
-        return maxOf(mainEnd(fps), visual.maxOfOrNull { it.start + it.duration(fps) } ?: 0)
-    }
 
     fun mapLayers(f: (Layer) -> Layer): Composition = copy(mainTrack = mainTrack.map(f), layers = layers.map(f))
 }

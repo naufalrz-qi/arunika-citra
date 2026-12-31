@@ -64,6 +64,8 @@ fun EditorScreen(app: AppModel, s: EditorState) {
         if (s.playhead >= s.duration - s.project.frame) s.seek(0)
         var last = withFrameNanos { it }
         while (s.playing) withFrameNanos { now ->
+            // Bisa saja dijeda saat menunggu frame ini, misalnya karena aplikasinya ditinggal.
+            if (!s.playing) return@withFrameNanos
             s.seek(s.playhead + (now - last) * SECOND / 1_000_000_000)
             last = now
             if (s.playhead >= s.duration) s.playing = false

@@ -13,7 +13,8 @@ data class History(
     val canRedo: Boolean get() = future.isNotEmpty()
 
     fun commit(new: Project): History =
-        if (gestureBase != null) copy(project = new)
+        // Gestur yang belum sempat ditutup dicatat dulu. Kalau tidak, gestur berikutnya menghapus [new].
+        if (gestureBase != null) endGesture().commit(new)
         else if (new == project) this
         else History(new, (past + project).takeLast(MAX_UNDO))
 

@@ -23,6 +23,9 @@ import id.arunika.citra.ui.SettingsScreen
 class MainActivity : ComponentActivity() {
     val app: AppModel by viewModels()
 
+    /** Telepon masuk atau pindah aplikasi: preview berhenti di posisi terakhir. */
+    override fun onStop() { app.editor?.playing = false; super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)

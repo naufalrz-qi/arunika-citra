@@ -77,4 +77,53 @@ class CompositionTest {
         assertEquals("a" to id, g.root.transitions.single().let { it.leftId to it.rightId })
         assertEquals("b", g.composition(g.root.find(id)!!.compositionId!!).transitions.single().leftId)
     }
+
+    @Test fun `composition berisi musik saja diperlakukan seperti musik`() {
+        val music = Layer("lagu", LayerType.AUDIO, "lagu", sourceOut = 45 * S, mediaId = "m")
+        val (p, id) = base.edit(ROOT) { it.copy(layers = listOf(music)) }.group(ROOT, setOf("lagu"), "G")
+        near(11.0, p.total()); near(45.0, p.len(id))
+        near(11.0, p.group(ROOT, setOf(id), "Luar").first.total())
+    }
+
+    /** Tiga tingkat di timeline utama, dan id composition dari yang terluar. */
+    private fun nested(): Pair<Project, List<String>> {
+        var p = base
+        var id = "a"
+        repeat(3) { val (q, new) = p.group(ROOT, setOf(id), "T$it"); p = q; id = new }
+        val ids = generateSequence(p.root.find(id)!!.compositionId) { c -> p.composition(c).all.firstNotNullOfOrNull { it.compositionId } }.toList()
+        return p to ids
+    }
+
+    @Test fun `batas 3 tingkat juga dihitung dari dalam composition`() {
+        val (p, ids) = nested()
+        assertEquals(3, ids.size)
+        assertTrue(rejected { p.group(ids[2], setOf("a"), "T4") }.contains("3 tingkat"))
+        val (q, one) = p.group(ROOT, setOf("b"), "Satu")
+        val inner = q.root.find(one)!!.compositionId!!
+        assertTrue(rejected { q.insertComposition(ids[2], inner, 0) }.contains("3 tingkat"))
+        assertEquals(1, q.insertComposition(ids[1], inner, 0).first.composition(ids[1]).layers.size)
+    }
+
+    @Test fun `composition yang sudah dipakai dimasukkan sebagai salinan`() {
+        val (g, id) = base.group(ROOT, setOf("b"), "G")
+        val inner = g.root.find(id)!!.compositionId!!
+        val (p, copy) = g.insertComposition(ROOT, inner, 0)
+        val other = p.root.find(copy)!!.compositionId!!
+        assertNotEquals(inner, other)
+        val q = p.trimEnd(other, p.composition(other).mainTrack[0].id, -S)
+        near(2.0, q.len(copy)); near(3.0, q.len(id))
+    }
+
+    @Test fun `mask di dalam salinan memakai layer di salinannya sendiri`() {
+        val masked = base.addLayer(ROOT, text("t", 2.5, 1.0)).change(ROOT, "b") { it.copy(mask = Mask(MaskShape.LAYER, "t")) }
+        val (g, id) = masked.group(ROOT, setOf("b", "t"), "G")
+        val (p, copy) = g.duplicate(ROOT, id)
+        val c = p.composition(p.root.find(copy)!!.compositionId!!)
+        assertEquals(c.layers.single().id, c.mainTrack.single().mask!!.sourceLayerId); assertNotEquals("t", c.layers.single().id)
+    }
+
+    @Test fun `layer terkunci tidak bisa digabung`() {
+        val p = base.edit(ROOT) { c -> c.mapLayers { if (it.id == "b") it.copy(locked = true) else it } }
+        assertTrue(rejected { p.group(ROOT, setOf("b", "c"), "x") }.contains("terkunci"))
+    }
 }
