@@ -11,6 +11,16 @@ import kotlin.math.roundToInt
 
 const val RATE = 48_000
 
+/**
+ * Encoder AAC menambahkan sampel ini di depan suara, dan MediaMuxer tidak mencatatnya di file, jadi suaranya telat 42,7 milidetik.
+ * ponytail: angka tetap, diukur di satu HP Android 15. Kalau Engine test di HP lain menunjukkan selisih, ukur jedanya per HP.
+ */
+const val AAC_DELAY = 2_048
+
+/** Waktu sebuah paket AAC di dalam file, atau null kalau isinya hanya jeda awal tadi. */
+fun soundTime(encoderUs: Long): Long? =
+    (encoderUs - AAC_DELAY * 1_000_000L / RATE).let { if (it < -1_000) null else it.coerceAtLeast(0) }
+
 /** Bip 1 kHz selama 60 milidetik di awal setiap detik. Dimulai dari puncak gelombang, supaya awalnya tegas. */
 fun beep(sample: Long): Short {
     val i = (sample % RATE).toInt()

@@ -78,7 +78,9 @@ class Exporter(private val gl: Gl, file: File, width: Int, height: Int, private 
             }
             if (i < 0) continue
             val data = t.codec.getOutputBuffer(i)!!
-            if (t.info.size > 0 && t.info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+            val time = if (t === audio) soundTime(t.info.presentationTimeUs) else t.info.presentationTimeUs
+            if (t.info.size > 0 && t.info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && time != null) {
+                t.info.presentationTimeUs = time
                 val waiting = early
                 if (waiting == null) muxer.writeSampleData(t.id, data, t.info) else {
                     data.position(t.info.offset).limit(t.info.offset + t.info.size)
@@ -95,6 +97,8 @@ class Exporter(private val gl: Gl, file: File, width: Int, height: Int, private 
         val limit = System.nanoTime() + 10_000_000_000L
         fun wait(what: String) = check(System.nanoTime() < limit) { "$what did not finish within 10 s" }
         video.codec.signalEndOfInputStream()
+        // Mendorong keluar ujung suara yang masih tertahan di encoder.
+        sound(ShortArray(AAC_DELAY * 2), AAC_DELAY)
         while (true) {
             val i = audio.codec.dequeueInputBuffer(5_000)
             if (i >= 0) { audio.codec.queueInputBuffer(i, 0, 0, samples * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM); break }

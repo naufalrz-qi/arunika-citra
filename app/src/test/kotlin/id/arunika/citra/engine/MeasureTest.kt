@@ -80,6 +80,13 @@ class MeasureTest {
         assertEquals(listOf(20_000L, 20_000L, -10_000L, null), soundDelays(flashes, late))
     }
 
+    @Test fun `jeda encoder AAC dibuang supaya suara tepat waktu`() {
+        // Satu paket berisi 1.024 sampel, dan isi aslinya baru mulai di paket ketiga.
+        val times = (0L until 5L).map { soundTime(it * 1_024 * 1_000_000 / RATE) }
+        assertEquals(listOf(null, null, 0L, 21_334L, 42_667L), times)
+        assertEquals("pembulatan encoder tidak membuang paket pertama yang berisi", 0L, soundTime(42_660))
+    }
+
     @Test fun `nomor frame dibaca dari kotak`() {
         for (n in listOf(0, 1, 30, 1799)) {
             val cells = ByteArray(STRIP_CELLS * 4)

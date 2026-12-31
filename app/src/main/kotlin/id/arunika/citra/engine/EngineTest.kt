@@ -318,6 +318,7 @@ private class MemoryWatch(context: Context) {
     @Volatile private var running = true
     @Volatile private var asked = false
     @Volatile private var hiddenKb = 0
+    @Volatile private var seen = "not measured"
 
     init {
         thread(name = "memory", priority = Thread.MIN_PRIORITY) {
@@ -329,6 +330,7 @@ private class MemoryWatch(context: Context) {
                     asked = false
                     val system = manager.getProcessMemoryInfo(intArrayOf(Process.myPid())).first()
                     hiddenKb = (graphics(system) - graphics(info)).coerceAtLeast(0)
+                    seen = "${graphics(info) / 1000} MB by the app, ${graphics(system) / 1000} MB by Android"
                 }
                 runCatching { Thread.sleep(1_000) }
             }
@@ -344,6 +346,6 @@ private class MemoryWatch(context: Context) {
 
     fun line(maxMb: Int): String {
         val total = (peakKb + hiddenKb) / 1000
-        return verdict(total <= maxMb, "Memory peaked at $total MB (max $maxMb), including ${hiddenKb / 1000} MB of graphics seen during preview")
+        return verdict(total <= maxMb, "Memory peaked at $total MB (max $maxMb), graphics during preview: $seen")
     }
 }
