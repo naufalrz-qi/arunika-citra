@@ -45,7 +45,7 @@ private fun Project.strands(compId: String, chain: List<Strand.Link>, from: Long
         when {
             a >= b -> emptyList()
             l.type == LayerType.COMPOSITION -> strands(l.compositionId!!, links, a, b) { outer(start + (it - l.sourceIn) * 100 / l.speedPercent) }
-            m != null && m.hasAudio && !m.missing -> listOf(Strand(links.joinToString("/") { it.layer.id }, m, a, b, links, fps))
+            m != null && hasSound(l) -> listOf(Strand(links.joinToString("/") { it.layer.id }, m, a, b, links, fps))
             else -> emptyList()
         }
     }

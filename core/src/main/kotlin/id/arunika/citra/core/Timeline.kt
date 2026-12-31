@@ -49,9 +49,10 @@ private fun Project.settle(before: Composition, after: Composition): Composition
         l.copy(start = start.coerceAtLeast(0))
     }
     // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya. Musik tidak pernah menempel, jadi tetap di tempat.
+    // Suara yang dipisah dari video tetap menempel, supaya ikut bergeser bersama gambarnya.
     val anchored = shifted.map { l ->
         val clip = after.mainTrack.find { l.start >= new.getValue(it.id) && l.start < new.getValue(it.id) + it.duration(fps) }
-        l.copy(anchorClipId = if (isAudio(l)) null else clip?.id)
+        l.copy(anchorClipId = if (isAudio(l) && media(l.mediaId)?.type != MediaType.VIDEO) null else clip?.id)
     }
     val transitions = after.transitions.mapNotNull { t ->
         val i = after.mainTrack.indexOfFirst { it.id == t.leftId }
@@ -157,6 +158,54 @@ fun Project.moveClip(compId: String, layerId: String, toIndex: Int): Project {
 
 fun Project.moveLayer(compId: String, layerId: String, start: Long): Project =
     change(compId, layerId) { it.copy(start = roundToFrame(start, fps).coerceAtLeast(0)) }
+
+/** Hanya video, gambar, dan composition bergambar yang boleh ada di track utama. */
+fun Project.fitsMain(l: Layer): Boolean = (l.type == LayerType.VIDEO || l.type == LayerType.IMAGE || l.type == LayerType.COMPOSITION) && !isAudio(l)
+
+/** Klip track utama menjadi layer bebas yang mulai di [start]. Klip setelahnya merapat. */
+fun Project.toLayer(compId: String, layerId: String, start: Long, toIndex: Int = 0): Project {
+    val l = composition(compId).require(layerId)
+    return edit(compId) { c ->
+        val free = l.copy(start = roundToFrame(start, fps).coerceAtLeast(0), anchorClipId = null)
+        c.copy(mainTrack = c.mainTrack - l, layers = c.layers.toMutableList().apply { add(toIndex.coerceIn(0, size), free) })
+    }
+}
+
+/** Layer bebas menjadi klip track utama di dekat waktu [at]. Klip setelahnya mundur. */
+fun Project.toMain(compId: String, layerId: String, at: Long): Project {
+    val l = composition(compId).require(layerId)
+    if (!fitsMain(l)) throw EditRejected("Only videos, images, and compositions can go on the main track.")
+    val index = dropIndex(compId, layerId, at)
+    return edit(compId) { c ->
+        c.copy(layers = c.layers - l, mainTrack = c.mainTrack.toMutableList().apply { add(index, l.copy(anchorClipId = null)) })
+    }
+}
+
+/** Urutan di track utama untuk klip yang dilepas di waktu [at]: setelah semua klip yang titik tengahnya sudah lewat. */
+fun Project.dropIndex(compId: String, layerId: String, at: Long): Int {
+    val c = composition(compId)
+    return c.mainTrack.count { it.id != layerId && at > c.startOf(it.id, fps) + it.duration(fps) / 2 }
+}
+
+/** Layer yang bisa terdengar. Video yang volumenya nol tanpa keyframe tidak perlu dibaca suaranya. */
+fun Project.hasSound(l: Layer): Boolean =
+    media(l.mediaId)?.let { it.hasAudio && !it.missing } == true && (l.volume > 0 || l.keyframes.any { it.prop == Prop.VOLUME })
+
+/** Suara video menjadi layer sendiri di waktu yang sama, lengkap dengan volume dan fade-nya. Videonya jadi hening. */
+fun Project.detachAudio(compId: String, layerId: String): Pair<Project, String> {
+    val c = composition(compId)
+    val l = c.require(layerId)
+    if (l.type != LayerType.VIDEO || !hasSound(l)) throw EditRejected("“${l.name}” has no sound to detach.")
+    val (volume, others) = l.keyframes.partition { it.prop == Prop.VOLUME }
+    val sound = Layer(
+        newId(), LayerType.AUDIO, "${l.name} audio", l.sourceOut, l.sourceIn, l.speedPercent, c.startOf(layerId, fps), mediaId = l.mediaId,
+        volume = l.volume, fadeIn = l.fadeIn, fadeOut = l.fadeOut, hidden = l.hidden, keyframes = volume,
+    )
+    // Ditaruh paling depan, supaya barisnya tepat di bawah track utama.
+    return edit(compId) { k ->
+        k.copy(layers = listOf(sound) + k.layers).mapLayers { if (it.id == layerId) it.copy(volume = 0f, fadeIn = 0, fadeOut = 0, keyframes = others) else it }
+    } to sound.id
+}
 
 /** Urutan tumpukan. Indeks 0 adalah layer paling bawah. */
 fun Project.restack(compId: String, layerId: String, toIndex: Int): Project = edit(compId) { c ->

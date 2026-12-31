@@ -150,6 +150,8 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     fun duplicate() { val id = selected?.id ?: return; attempt { val (p, new) = project.duplicate(compId, id); history = history.commit(p); settle(); select(new) } }
 
+    fun detachAudio() { val id = selected?.id ?: return; attempt { val (p, new) = project.detachAudio(compId, id); history = history.commit(p); settle(); select(new) } }
+
     fun group() = attempt {
         val n = project.compositions.size
         val (p, id) = project.group(compId, selection, "Composition $n")

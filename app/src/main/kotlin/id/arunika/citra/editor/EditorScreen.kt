@@ -37,8 +37,13 @@ import id.arunika.citra.EditorState
 import id.arunika.citra.Panel
 import id.arunika.citra.Screen
 import id.arunika.citra.adjustmentLayer
+import id.arunika.citra.core.Edit
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.SECOND
+import id.arunika.citra.core.fitsMain
+import id.arunika.citra.core.hasSound
+import id.arunika.citra.core.toLayer
+import id.arunika.citra.core.toMain
 import id.arunika.citra.engine.Player
 import id.arunika.citra.supports
 import id.arunika.citra.textLayer
@@ -192,9 +197,13 @@ private fun Tools(s: EditorState) {
             Tool(Icons.Split, "Split") { s.playing = false; s.split() }
             Tool(Icons.Trash, "Delete") { s.delete() }
             Tool(Icons.Copy, "Duplicate") { s.duplicate() }
+            if (s.comp.isMain(l.id)) Tool(Icons.Up, "To layer") {
+                s.runEdit { Edit(it.toLayer(s.compId, l.id, s.comp.startOf(l.id, it.fps)), "“${l.name}” is now a layer above the main track. Pinch it in the preview to resize it.") }
+            } else if (s.project.fitsMain(l)) Tool(Icons.Down, "To main track") { s.run { it.toMain(s.compId, l.id, l.start) } }
             if (l.hasSpeed) Tool(Icons.Speed, "Speed") { open(Panel.SPEED) }
             if (s.comp.isMain(l.id) && s.comp.mainTrack.last().id != l.id) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
             if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
+            if (l.type == LayerType.VIDEO && s.project.hasSound(l)) Tool(Icons.Music, "Detach audio") { s.playing = false; s.detachAudio() }
             if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }
             Tool(Icons.Keyframe, "Keyframe") { open(Panel.KEYFRAME) }
             if (l.supports(Panel.COLOR)) Tool(Icons.Color, "Color") { open(Panel.COLOR) }

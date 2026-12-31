@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import id.arunika.citra.EditorState
 import id.arunika.citra.Panel
 import id.arunika.citra.core.*
@@ -89,12 +90,16 @@ private val RULER = 26.dp
 private val MAIN = 52.dp
 private val ROW = 32.dp
 private val HANDLE = 22.dp
+private const val ON_MAIN = -1
+/** Blok yang diangkat sedikit lebih tinggi. */
+private const val LIFTED = 1.08f
 private val RULER_STEPS = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0)
 
 /** Mengubah waktu menjadi posisi. Playhead selalu di tengah, dan timeline yang bergeser di bawahnya. */
 @Stable
 private class Scale(val s: EditorState, val density: Float) {
     var width by mutableFloatStateOf(0f)
+    var carried by mutableStateOf<Carried?>(null)
     val perSecond: Float get() = s.zoom * density
     fun px(t: Long): Float = (t.toDouble() / SECOND * perSecond).toFloat()
     fun time(px: Float): Long = (px.toDouble() / perSecond * SECOND).toLong()
@@ -108,6 +113,9 @@ private class Scale(val s: EditorState, val density: Float) {
     fun hidden(start: Long): Float = left(start) - x(start)
     val snapRange: Long get() = time(9 * density)
 }
+
+/** Blok yang sedang dibawa keluar dari barisnya: [down] piksel dari tempat asal, dan akan mulai di [start] kalau dilepas di batas baris [line]. */
+private class Carried(val id: String, val start: Long, val down: Float, val line: Int)
 
 /** Hanya bagian yang terlihat yang diukur. Klip panjang bisa ratusan ribu piksel, melebihi batas ukuran Compose. */
 private fun Modifier.span(scale: Scale, start: Long, length: Long): Modifier = layout { block, space ->
@@ -152,15 +160,16 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
         Column {
             Ruler(s, scale)
             if (shown != null) {
-                Row(Modifier.padding(top = 6.dp)) { TrackRow(if (c.isMain(shown.id)) MAIN else ROW + 8.dp) { LayerBlock(s, scale, renderer, shown, c.isMain(shown.id)); Handles(s, scale, shown, c.isMain(shown.id)) } }
+                Row(Modifier.padding(top = 6.dp)) { TrackRow(if (c.isMain(shown.id)) MAIN else ROW + 8.dp) { LayerBlock(s, scale, renderer, shown, c.isMain(shown.id), alone = true); Handles(s, scale, shown, c.isMain(shown.id)) } }
             } else Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
+                for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.zIndex(if (scale.carried?.id == l.id) 1f else 0f)) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
                 TrackRow(MAIN) {
                     for (l in c.mainTrack) key(l.id) { LayerBlock(s, scale, renderer, l, true) }
                     for ((i, l) in c.mainTrack.withIndex()) c.mainTrack.getOrNull(i + 1)?.let { key(l.id) { TransitionButton(s, scale, l, it, c.endOf(l.id, fps)) } }
                     for (l in c.mainTrack) key(l.id) { Handles(s, scale, l, true) }
                     if (c.mainTrack.isEmpty()) EmptyTrack(scale)
+                    scale.carried?.takeIf { it.line != ON_MAIN }?.let { Box(Modifier.offset(y = ROW * -it.line - 2.5.dp).fillMaxWidth().height(2.dp).background(Citra.Bright)) }
                 }
                 for (l in c.layers) if (l.type == LayerType.AUDIO) key(l.id) { TrackRow(ROW) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
                 Spacer(Modifier.height(10.dp))
@@ -181,7 +190,7 @@ private fun KeepMainVisible(s: EditorState, scroll: ScrollState) =
     LaunchedEffect(s.compId, scroll.maxValue) { if (s.selection.isEmpty() && scroll.maxValue in 1 until Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
 
 @Composable
-private fun TrackRow(height: Dp, content: @Composable () -> Unit) = Box(Modifier.fillMaxWidth().height(height).padding(vertical = 1.5.dp)) { content() }
+private fun TrackRow(height: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier.fillMaxWidth().height(height).padding(vertical = 1.5.dp)) { content() }
 
 @Composable
 private fun EmptyTrack(scale: Scale) = Box(
@@ -218,11 +227,12 @@ private fun Ruler(s: EditorState, scale: Scale) {
     }
 }
 
-/** Satu klip atau layer. Ketuk untuk memilih, tahan lalu geser untuk memindahkan, tarik gagangnya untuk trim. */
+/** Satu klip atau layer. Ketuk untuk memilih, tahan lalu geser untuk memindahkan, juga ke baris lain. [alone] berarti baris lain sedang tidak terlihat. */
 @Composable
-private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, main: Boolean) {
+private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, main: Boolean, alone: Boolean = false) {
     val fps = s.project.fps
-    val start = s.comp.startOf(l.id, fps)
+    val carried = scale.carried?.takeIf { it.id == l.id }
+    val start = carried?.start ?: s.comp.startOf(l.id, fps)
     val length = l.duration(fps)
     val picked = l.id in s.selection
     val media = s.project.media(l.mediaId)
@@ -233,40 +243,58 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
 
     Box(
         Modifier.span(scale, start, length)
-            .graphicsLayer { if (lifted) { scaleY = 1.08f; shadowElevation = 8.dp.toPx() } }
+            .graphicsLayer { if (lifted) { scaleY = LIFTED; shadowElevation = 8.dp.toPx(); translationY = carried?.down ?: 0f } }
             .padding(end = 1.dp).clip(RoundedCornerShape(4.dp)).background(color)
             .alpha(if (l.hidden) 0.45f else 1f)
             .clickable(remember { MutableInteractionSource() }, null) { s.select(l.id) }
             .semantics { contentDescription = "${typeName(l.type)} ${l.name}, ${shortSeconds(length)}"; selected = picked }
             .pointerInput(l.id, main) {
                 var total = 0f
+                var down = 0f
                 var from = 0L
                 var grab = 0L
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (!s.multiSelect) s.select(l.id)
-                        total = 0f; lifted = true
+                        total = 0f; down = 0f; lifted = true
                         from = s.comp.startOf(l.id, fps); grab = from + scale.time(at.x + scale.hidden(from))
                     },
                     onDrag = { change, drag ->
-                        change.consume(); total += drag.x
-                        if (main) {
-                            val finger = grab + scale.time(total)
-                            s.live { p -> p.moveClip(s.compId, l.id, dropIndex(p, s.compId, l.id, finger)) }
+                        change.consume(); total += drag.x; down += drag.y * LIFTED
+                        val now = s.comp.find(l.id) ?: return@detectDragGesturesAfterLongPress
+                        val line = if (alone) null else s.project.lineAt(s.comp, now, down.toDp())
+                        val finger = grab + scale.time(total)
+                        if (main && line == null) {
+                            scale.carried = null; s.snapLine = null
+                            s.live { p -> p.moveClip(s.compId, l.id, p.dropIndex(s.compId, l.id, finger)) }
                         } else {
-                            val now = s.comp.find(l.id) ?: return@detectDragGesturesAfterLongPress
                             val points = s.project.snapPoints(s.compId, l.id, listOf(s.now))
                             val raw = from + scale.time(total)
                             val a = snap(raw, points, scale.snapRange)
                             val b = snap(raw + now.duration(fps), points, scale.snapRange)
                             val to = when { a != raw -> a; b != raw + now.duration(fps) -> b - now.duration(fps); else -> raw }
                             s.snapLine = if (a != raw) a else if (to != raw) b else null
-                            s.live { it.moveLayer(s.compId, l.id, to) }
+                            // Klip track utama baru berpindah saat dilepas. Selama dibawa, urutannya kembali seperti semula.
+                            s.live { if (main) it else it.moveLayer(s.compId, l.id, to) }
+                            if (line == ON_MAIN) s.snapLine = s.comp.mainTrack.take(s.project.dropIndex(s.compId, l.id, finger)).sumOf { it.duration(fps) }
+                            scale.carried = line?.let { Carried(l.id, to.coerceAtLeast(0), down, it) }
                         }
                     },
-                    onDragEnd = { lifted = false; s.done() },
-                    onDragCancel = { lifted = false; s.cancel() },
+                    onDragEnd = {
+                        scale.carried?.let { c ->
+                            val index = s.comp.indexAt(c.line, l.id)
+                            s.live { p ->
+                                when {
+                                    c.line == ON_MAIN -> p.toMain(s.compId, l.id, grab + scale.time(total))
+                                    main -> p.toLayer(s.compId, l.id, c.start, index)
+                                    else -> p.moveLayer(s.compId, l.id, c.start).restack(s.compId, l.id, index)
+                                }
+                            }
+                        }
+                        scale.carried = null; lifted = false; s.done()
+                    },
+                    onDragCancel = { scale.carried = null; lifted = false; s.cancel() },
                 )
             },
     ) {
@@ -291,23 +319,32 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
 /** Gagang trim dan tanda keyframe layer terpilih. Dipasang paling akhir supaya tidak tertutup klip sebelahnya. */
 @Composable
 private fun Handles(s: EditorState, scale: Scale, l: Layer, main: Boolean) {
-    if (l.id !in s.selection || s.multiSelect) return
+    if (l.id !in s.selection || s.multiSelect || scale.carried?.id == l.id) return
     val start = s.comp.startOf(l.id, s.project.fps)
     val length = l.duration(s.project.fps)
     KeyMarks(s, scale, l, start, length)
     if (!l.locked) { TrimHandle(s, scale, l, start, true, main); TrimHandle(s, scale, l, start + length, false, main) }
 }
 
-/** Posisi baru klip utama: berapa klip lain yang titik tengahnya, sebelum digeser, sudah dilewati jari. */
-private fun dropIndex(p: Project, compId: String, id: String, finger: Long): Int {
-    var t = 0L
-    var index = 0
-    for (k in p.composition(compId).mainTrack) {
-        val d = k.duration(p.fps)
-        if (k.id != id && finger > t + d / 2) index++
-        t += d
-    }
-    return index
+/**
+ * Tujuan blok yang digeser sejauh [down]: batas baris keberapa dihitung dari tepi atas track utama,
+ * [ON_MAIN] untuk track utama, atau null kalau tetap di barisnya. Track utama selalu paling bawah.
+ */
+private fun Project.lineAt(c: Composition, l: Layer, down: Dp): Int? {
+    if (l.locked || l.type == LayerType.AUDIO) return null
+    val rows = c.layers.filter { it.type != LayerType.AUDIO }
+    val at = rows.indexOfFirst { it.id == l.id }
+    val y = down + if (at < 0) MAIN / 2 else ROW * -(at + 0.5f)
+    if (at < 0 && y > 0.dp) return null
+    if (y > 8.dp && fitsMain(l)) return ON_MAIN
+    return (-y / ROW).roundToInt().coerceIn(0, rows.size).takeIf { at < 0 || (it != at && it != at + 1) }
+}
+
+/** Batas baris menjadi urutan di daftar layer, yang juga memuat suara. */
+private fun Composition.indexAt(line: Int, id: String): Int {
+    val above = layers.filter { it.type != LayerType.AUDIO }.getOrNull(line)
+    val rest = layers.filter { it.id != id }
+    return if (above == null) rest.size else rest.indexOf(above)
 }
 
 @Composable

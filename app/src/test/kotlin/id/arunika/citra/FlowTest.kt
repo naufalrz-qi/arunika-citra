@@ -80,6 +80,39 @@ class FlowTest : Shots() {
         assertEquals(listOf("City street", "Morning beach", "Coffee"), s.comp.mainTrack.map { it.name }); assertEquals(2, s.history.past.size)
     }
 
+    @Test fun `klip digeser ke baris lain jadi layer dan kembali ke track utama`() {
+        reels(); s.clearSelection(); val names = { s.comp.layers.filter { it.type != LayerType.AUDIO }.map { it.name } }
+        val before = names(); val dp = ui.activity.resources.displayMetrics.density
+        fun androidx.compose.ui.test.TouchInjectionScope.carry(dx: Float, dy: Float) {
+            down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(dx * dp / 20, dy * dp / 20)); advanceEventTime(16) }
+        }
+        // Naik satu setengah baris: di atas layer paling bawah.
+        touch("Video Morning beach, 5 s") { carry(30f, -58f) }; shot("40-bawa-ke-layer")
+        assertEquals("Belum berubah sebelum dilepas", 3, s.comp.mainTrack.size)
+        touch("Video Morning beach, 5 s") { up() }
+        assertEquals(listOf("City street", "Coffee"), s.comp.mainTrack.map { it.name })
+        assertEquals(listOf(before[0], "Morning beach") + before.drop(1), names()); assertEquals(1, s.history.past.size)
+        val start = s.comp.layers.first { it.name == "Morning beach" }.start; assertTrue("Mulai $start", start > 0)
+        shot("41-klip-jadi-layer")
+        // Turun satu baris: di bawah semua layer, tetapi masih di atas track utama.
+        touch("Video Morning beach, 5 s") { carry(0f, 36f); up() }
+        assertEquals(listOf("Morning beach") + before, names()); assertEquals(2, s.history.past.size)
+        touch("Video Morning beach, 5 s") { carry(0f, 40f); up() }
+        assertEquals(before, names()); assertEquals(3, s.comp.mainTrack.size); assertEquals(3, s.history.past.size)
+        // Teks tidak bisa masuk track utama.
+        touch("Text Beach morning, 4 s") { carry(0f, 200f); up() }
+        assertEquals("Beach morning", names().first()); assertEquals(3, s.comp.mainTrack.size)
+    }
+
+    @Test fun `tombol pindah track dan pisah suara`() {
+        reels(); tap("Video Morning beach, 5 s"); tool("To layer")
+        assertEquals("Morning beach", s.comp.layers.first().name); assertEquals(0L, s.selected!!.start)
+        tool("To main track"); assertEquals("Morning beach", s.comp.mainTrack.first().name)
+        tool("Detach audio"); assertEquals("Morning beach audio", s.selected!!.name); assertEquals(LayerType.AUDIO, s.selected!!.type)
+        shot("42-suara-dipisah"); assertEquals(0f, s.comp.mainTrack.first().volume)
+        tap("Video Morning beach, 5 s"); ui.onNodeWithText("Detach audio").assertDoesNotExist()
+    }
+
     @Test fun `geser timeline memindahkan playhead dan cubit mengubah zoom`() {
         reels(); val t = s.playhead; val z = s.zoom
         touch("Music Morning acoustic, 45 s") { swipe(Offset(500f, centerY), Offset(300f, centerY), 200) }

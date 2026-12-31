@@ -54,6 +54,34 @@ class TimelineTest {
         assertEquals(setOf("a" to "b", s.mainTrack[2].id to "c"), s.transitions.map { it.leftId to it.rightId }.toSet())
     }
 
+    @Test fun `klip utama jadi layer di waktu yang sama, lalu kembali lagi`() {
+        val before = project(listOf(clip("a", 4.0), clip("b", 4.0), clip("c", 4.0)), listOf(text("t", 9.0, 1.0)))
+            .setTransition(ROOT, "a", TransitionType.CROSSFADE, S)
+        val p = before.toLayer(ROOT, "b", 4 * S)
+        assertEquals(listOf("a", "c"), p.root.mainTrack.map { it.id }); assertEquals(listOf("b", "t"), p.root.layers.map { it.id })
+        near(4.0, p.at("b")); near(4.0, p.at("c")); near(5.0, p.at("t")); near(8.0, p.total()); assertTrue(p.root.transitions.isEmpty())
+        assertEquals("Klip di bawah, layer di atasnya", listOf("c", "b"), p.itemsAt(ROOT, 4 * S).map { it.layer.id })
+        val back = p.toMain(ROOT, "b", 4 * S)
+        assertEquals(listOf("a", "b", "c"), back.root.mainTrack.map { it.id }); near(9.0, back.at("t")); near(12.0, back.total())
+        assertEquals(listOf("t", "b"), before.toLayer(ROOT, "b", S, 9).root.layers.map { it.id })
+        assertTrue(rejected { p.toMain(ROOT, "t", 0) }.startsWith("Only videos"))
+        val alone = project(listOf(clip("a", 4.0))).toLayer(ROOT, "a", 0)
+        assertTrue(alone.root.mainTrack.isEmpty()); near(4.0, alone.total()); near(0.0, alone.toMain(ROOT, "a", 0).at("a"))
+    }
+
+    @Test fun `suara yang dipisah terdengar sama dan ikut bergeser bersama videonya`() {
+        val loud = clip("b", 4.0, 2.0).copy(speedPercent = 200, volume = 0.5f, fadeOut = S)
+        val before = project(listOf(clip("a", 4.0), loud))
+        val (p, id) = before.detachAudio(ROOT, "b")
+        val sound = p.root.find(id)!!
+        assertEquals(LayerType.AUDIO, sound.type); near(4.0, p.at(id)); near(p.len("b"), p.len(id)); near(before.total(), p.total())
+        val old = before.strands(ROOT).last(); val new = p.strands(ROOT)
+        assertEquals("Video yang hening tidak dibaca suaranya", 2, new.size)
+        for (t in listOf(4 * S, 5 * S, 5 * S + S / 2)) { assertEquals(old.sourceAt(t), new.last().sourceAt(t)); near(old.gainAt(t), new.last().gainAt(t)) }
+        near(0.0, p.delete(ROOT, setOf("a")).project.at(id))
+        assertTrue(rejected { p.detachAudio(ROOT, "b") }.contains("no sound"))
+    }
+
     @Test fun `semua durasi jatuh di batas frame`() {
         for (fps in FPS_CHOICES) for (speed in listOf(25, 33, 70, 130, 400)) {
             val p = project(listOf(clip("a", 1.0), clip("b", 1.0)), fps = fps).setSpeed(ROOT, "a", speed)
@@ -166,8 +194,9 @@ class TimelineTest {
     }
 
     @Test fun `musik diam di tempat saat klip sebelumnya dipendekkan`() {
-        val music = Layer("lagu", LayerType.AUDIO, "lagu", sourceOut = 2 * S, start = 5 * S, mediaId = "m")
-        val p = project(listOf(clip("a", 4.0), clip("b", 4.0)), listOf(music, text("t", 5.0, 1.0))).trimEnd(ROOT, "a", -S)
+        val music = Layer("lagu", LayerType.AUDIO, "lagu", sourceOut = 2 * S, start = 5 * S, mediaId = "song")
+        val p = project(listOf(clip("a", 4.0), clip("b", 4.0)), listOf(music, text("t", 5.0, 1.0)))
+            .let { it.copy(media = it.media + Media("song", MediaType.AUDIO, "lagu.mp3", "contoh:2", 60 * S, hasAudio = true)) }.trimEnd(ROOT, "a", -S)
         near(5.0, p.at("lagu")); near(4.0, p.at("t"))
     }
 
