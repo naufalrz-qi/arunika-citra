@@ -54,9 +54,6 @@ import androidx.compose.ui.unit.dp
 import id.arunika.citra.AppModel
 import id.arunika.citra.EditorState
 import id.arunika.citra.Panel
-import id.arunika.citra.SAMPLE_IMAGES
-import id.arunika.citra.SAMPLE_MUSIC
-import id.arunika.citra.SAMPLE_VIDEOS
 import id.arunika.citra.core.*
 import id.arunika.citra.fitted
 import id.arunika.citra.keyGroups
@@ -281,7 +278,10 @@ private fun TextPanel(app: AppModel, s: EditorState, l: Layer) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             try {
-                val font = withContext(Dispatchers.IO) { app.assets.readFont(context, uri) }
+                val font = withContext(Dispatchers.IO) {
+                    val (path, file) = app.files.newFont(s.project.id)
+                    app.assets.readFont(context.contentResolver, uri, path, file)
+                }
                 s.run { p -> p.copy(fonts = p.fonts + font).change(s.compId, l.id) { it.copy(text = it.text!!.copy(font = font.id)) } }
             } catch (e: EditRejected) { s.message = e.reason }
         }
@@ -443,7 +443,7 @@ private fun ChromaPanel(s: EditorState, l: Layer) {
         NumberRow("Tolerance", k.tolerance * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(tolerance = v / 100)) } }, onDone = { s.done() })
         NumberRow("Feather", k.softness * 100, 0f..100f, "%", trailing = {}, onChange = { v -> s.liveSelected { it.copy(chromaKey = it.chromaKey?.copy(softness = v / 100)) } }, onDone = { s.done() })
     }
-    Note("Simulated for now. It only affects the Green screen sample clip until the video engine is ready.")
+    Note("Saved with the project, but not visible yet. It starts working once the video engine reaches the editor.")
 }
 
 @Composable
@@ -494,49 +494,59 @@ private fun MarkerPanel(s: EditorState) {
 private fun ImportPanel(app: AppModel, s: EditorState) {
     var tab by remember { mutableIntStateOf(0) }
     var main by remember { mutableStateOf(true) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     fun add(m: Media) {
         val known = s.project.media(m.id) ?: m
         s.add(s.project.withMedia(known).layerFrom(known, s.now), main && m.type != MediaType.AUDIO, known)
         // Proxy hanya untuk video yang lebih besar dari 720p.
         if (m.type == MediaType.VIDEO && minOf(m.width, m.height) > 720 && m.id !in s.proxies) s.proxies[m.id] = 0f
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            try {
-                val (m, bitmap) = withContext(Dispatchers.IO) { app.assets.readImage(context.contentResolver, uri) }
-                app.assets.bitmaps[m.id] = bitmap; add(m)
-            } catch (e: EditRejected) { s.message = e.reason }
-        }
-    }
+    val pickImage = imagePicker(app, s, ::add)
     ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) Choice(name, tab == i) { tab = i } }
-    if (tab < 2) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    if (tab == 1) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text("Add to", Modifier.padding(end = 4.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Dim)
         Choice("Main track", main) { main = true }; Choice("Layer", !main) { main = false }
     }
     when (tab) {
-        0 -> ChoiceRow { for (m in SAMPLE_VIDEOS) MediaCard(app, m, shortSeconds(m.duration)) { add(m) } }
+        0 -> Note("Video import isn't ready yet. It comes in the next version. For now, you can edit with images, text, and shapes.")
         1 -> ChoiceRow {
-            IconCard(Icons.Plus, "From phone", "") { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            for (m in SAMPLE_IMAGES + s.project.media.filter { it.type == MediaType.IMAGE && SAMPLE_IMAGES.none { x -> x.id == it.id } }) MediaCard(app, m, "") { add(m) }
+            IconCard(Icons.Plus, "From phone", "", pickImage)
+            for (m in s.project.media.filter { it.type == MediaType.IMAGE }) MediaCard(app, m) { add(m) }
         }
-        2 -> ChoiceRow { for (m in SAMPLE_MUSIC) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { add(m) } }
+        2 -> Note("Music import isn't ready yet. It comes in the next version, together with video.")
         3 -> {
             val list = s.project.compositions.filter { it.id != s.project.rootCompositionId }
             if (list.isEmpty()) Note("No compositions yet. Select clips or layers, then tap Group.")
             else ChoiceRow { for (c in list) IconCard(Icons.Group, c.name, shortSeconds(s.project.durationOf(c))) { s.insertComposition(c.id) } }
         }
     }
-    if (tab == 0) Note("This prototype uses sample clips. Importing your own videos needs the video engine.")
+}
+
+/** Membuka pemilih foto, lalu membaca gambar yang dipilih. */
+@Composable
+private fun imagePicker(app: AppModel, s: EditorState, onPick: (Media) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            try {
+                val (m, bitmap) = withContext(Dispatchers.IO) { app.assets.readImage(context.contentResolver, uri) }
+                app.assets.bitmaps[m.uri] = bitmap; onPick(m)
+                if (!app.assets.keepAccess(context.contentResolver, uri)) {
+                    app.log("error", "${s.project.id} can't keep access to an image")
+                    s.message = "“${m.name}” works now, but you may have to choose it again after the app closes."
+                }
+            } catch (e: EditRejected) { s.message = e.reason }
+        }
+    }
+    return { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
 @Composable
-private fun MediaCard(app: AppModel, m: Media, detail: String, onClick: () -> Unit) = Column(Modifier.width(92.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick)) {
+private fun MediaCard(app: AppModel, m: Media, onClick: () -> Unit) = Column(Modifier.width(92.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick)) {
     Canvas(Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(4.dp)).background(Citra.Surround)) {
-        with(app.renderer) { media(m, null, m.duration / 3, Size(size.width, size.height)) }
+        with(app.renderer) { media(m, size) }
     }
-    CardLabel(m.name.substringBeforeLast('.'), detail)
+    CardLabel(m.name.substringBeforeLast('.'), "")
 }
 
 @Composable
@@ -554,12 +564,12 @@ private fun CardLabel(name: String, detail: String) {
 @Composable
 private fun RelinkPanel(app: AppModel, s: EditorState, l: Layer) {
     val lost = s.project.media(l.mediaId) ?: return
+    if (lost.type != MediaType.IMAGE) return Note("“${lost.name}” is no longer where it was. Choosing another video or music file comes in the next version. For now, you can delete the clip.")
     Note("“${lost.name}” is no longer where it was. Choose a replacement file.")
-    ChoiceRow {
-        for (m in SAMPLE_VIDEOS) MediaCard(app, m, shortSeconds(m.duration)) {
-            s.panel = null
-            s.runEdit { it.relink(lost.id, m) }
-            if (s.message == null) s.message = "Replaced with ${m.name}."
-        }
+    val pickImage = imagePicker(app, s) { m ->
+        s.panel = null
+        s.runEdit { it.relink(lost.id, m) }
+        if (s.message == null) s.message = "Replaced with ${m.name}."
     }
+    ChoiceRow { IconCard(Icons.Plus, "From phone", "", pickImage) }
 }

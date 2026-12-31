@@ -14,9 +14,16 @@ enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSF
 
 /** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
 @Stable
-class EditorState(project: Project) {
-    var history by mutableStateOf(History(project))
-        private set
+class EditorState(project: Project, private val onChange: () -> Unit = {}) {
+    private var current by mutableStateOf(History(project))
+    /** Semua perubahan proyek lewat sini, termasuk undo dan gestur yang masih berjalan, jadi tidak ada yang luput disimpan. */
+    var history: History
+        get() = current
+        private set(new) {
+            val changed = new.project !== current.project
+            current = new
+            if (changed) onChange()
+        }
     val project: Project get() = history.project
 
     /** Jejak dari timeline utama sampai composition yang sedang dibuka. */
@@ -92,6 +99,12 @@ class EditorState(project: Project) {
 
     fun editSelected(change: (Layer) -> Layer) { val id = selected?.id ?: return; run { it.change(compId, id, change) } }
     fun liveSelected(change: (Layer) -> Layer) { val id = selected?.id ?: return; live { it.change(compId, id, change) } }
+
+    /** Berlaku di semua langkah undo, karena hilangnya file bukan hasil edit. */
+    fun markMissing(uri: String, missing: Boolean) {
+        if (project.media.none { it.uri == uri && it.missing != missing }) return
+        history = history.everywhere { p -> p.copy(media = p.media.map { if (it.uri == uri) it.copy(missing = missing) else it }) }
+    }
 
     fun undo() { history = history.undo(); settle() }
     fun redo() { history = history.redo(); settle() }

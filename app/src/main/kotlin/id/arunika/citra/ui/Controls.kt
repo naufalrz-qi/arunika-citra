@@ -57,7 +57,14 @@ import androidx.compose.ui.window.DialogProperties
 import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.count
 import id.arunika.citra.core.frameTicks
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** Waktu yang tepat, dalam zona waktu HP. */
+fun moment(time: Long): String =
+    DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(time))
 
 fun ago(time: Long, now: Long = System.currentTimeMillis()): String = ((now - time) / 60_000).let { m ->
     when {

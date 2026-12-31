@@ -35,7 +35,8 @@ class FilesTest {
     }
 
     @Test fun `font rusak ditolak dengan namanya`() {
-        val e = assertThrows(EditRejected::class.java) { Assets().readFont(context, broken) }
+        val file = File(context.cacheDir, "salinan")
+        val e = assertThrows(EditRejected::class.java) { Assets().readFont(context.contentResolver, broken, "fonts/x", file) }
         assertTrue(e.reason, e.reason.contains("rusak.bin"))
     }
 }

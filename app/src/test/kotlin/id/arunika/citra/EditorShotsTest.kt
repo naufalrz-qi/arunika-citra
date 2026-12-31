@@ -16,7 +16,7 @@ class EditorShotsTest : Shots() {
     @Test fun ukuran() { val s = reels(); s.pick("Beach morning"); s.panel = Panel.TRANSFORM; shot("13-ukuran") }
     @Test fun keyframe() { val s = reels(); s.seek(seconds(0.8)); s.pick("Beach morning"); s.keyGroup = PropGroup.POSITION; s.panel = Panel.KEYFRAME; shot("14-keyframe") }
     @Test fun warna() { val s = reels(); s.seek(6 * SECOND); s.pick("Warm"); s.panel = Panel.COLOR; shot("15-warna") }
-    @Test fun impor() { val s = reels(); s.panel = Panel.IMPORT; shot("16-impor") }
+    @Test fun impor() { val s = reels(); s.panel = Panel.IMPORT; shot("16-impor"); app.open(app.projects[2]); app.editor!!.panel = Panel.IMPORT; tap("Image"); shot("16c-impor-gambar") }
     @Test fun teks() { val s = reels(); s.seek(10 * SECOND); s.pick("Coffee first"); s.panel = Panel.TEXT; shot("17-teks") }
     @Test fun layer() { val s = reels(); s.panel = Panel.LAYERS; shot("18-layer") }
     @Test fun transisi() { val s = reels(); s.pick("Morning beach"); s.panel = Panel.TRANSITION; s.seek(5 * SECOND); shot("19-transisi") }

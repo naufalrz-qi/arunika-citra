@@ -4,31 +4,36 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-/*
- * Klip contoh digambar langsung, bukan dari file video. Isinya bergerak mengikuti detik sumber,
- * jadi hasil split, trim, dan kecepatan bisa dilihat dengan mata.
- */
+/** Gambar pengganti isi klip contoh, karena test tidak punya file video. */
+fun scene(uri: String, width: Int, height: Int): ImageBitmap = ImageBitmap(width, height).also { image ->
+    val size = Size(width.toFloat(), height.toFloat())
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), size) { drawScene(uri, size.width, size.height, 2.5f) }
+}
 
 private fun wave(t: Float, period: Float, phase: Float = 0f) = sin((t / period + phase) * 2 * PI).toFloat()
 
-/** Menggambar klip contoh [uri] di area 0,0 sampai [w],[h]. [green] adalah kepekatan latar hijau. */
-fun DrawScope.drawScene(uri: String, w: Float, h: Float, t: Float, green: Float = 1f) = when (uri) {
+private fun DrawScope.drawScene(uri: String, w: Float, h: Float, t: Float) = when (uri) {
     "contoh:pantai" -> beach(w, h, t)
     "contoh:kota" -> city(w, h, t)
     "contoh:panggung" -> stage(w, h, t)
     "contoh:kopi" -> coffee(w, h, t)
-    "contoh:hijau" -> greenScreen(w, h, t, green)
+    "contoh:hijau" -> greenScreen(w, h, t)
     "contoh:gunung" -> mountain(w, h)
-    else -> drawRect(Color(0xFF5A5A5A), size = Size(w, h))
+    else -> error("Tidak ada klip contoh $uri")
 }
 
 private fun DrawScope.beach(w: Float, h: Float, t: Float) {
@@ -119,8 +124,8 @@ private fun DrawScope.coffee(w: Float, h: Float, t: Float) {
     }
 }
 
-private fun DrawScope.greenScreen(w: Float, h: Float, t: Float, green: Float) {
-    if (green > 0f) drawRect(Color(0xFF00B140), size = Size(w, h), alpha = green)
+private fun DrawScope.greenScreen(w: Float, h: Float, t: Float) {
+    drawRect(Color(0xFF00B140), size = Size(w, h))
     person(w * (0.5f + 0.06f * wave(t, 2.8f)), h * 0.88f, minOf(w * 1.3f, h) * 0.62f, Color(0xFFF2AE72), t)
 }
 

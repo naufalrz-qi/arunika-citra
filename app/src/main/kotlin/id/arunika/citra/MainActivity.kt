@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import id.arunika.citra.editor.EditorScreen
 import id.arunika.citra.ui.Citra
 import id.arunika.citra.ui.CitraTheme
@@ -22,10 +24,11 @@ import id.arunika.citra.ui.ProjectsScreen
 import id.arunika.citra.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
-    val app: AppModel by viewModels()
+    // Pabrik bawaannya menyimpan Application pertama selamanya. Di test, itu berarti folder milik test sebelumnya.
+    val app: AppModel by viewModels { viewModelFactory { initializer { AppModel(application) } } }
 
-    /** Telepon masuk atau pindah aplikasi: preview berhenti di posisi terakhir. */
-    override fun onStop() { app.editor?.playing = false; super.onStop() }
+    /** Telepon masuk atau pindah aplikasi: preview berhenti di posisi terakhir, dan proyeknya disimpan. */
+    override fun onStop() { app.editor?.playing = false; app.leave(); super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

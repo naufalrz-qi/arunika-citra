@@ -1,9 +1,15 @@
 package id.arunika.citra
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import id.arunika.citra.core.*
-import java.util.UUID
+import id.arunika.citra.render.scene
+import org.robolectric.RuntimeEnvironment
+import java.io.File
 
-/** Klip, gambar, dan musik contoh. Semuanya digambar oleh aplikasi, tanpa file asli. */
+/** Klip dan musik contoh. Tidak punya file asli, jadi gambarnya dipasang lewat [sampleScenes]. */
 val SAMPLE_VIDEOS = listOf(
     Media("s-pantai", MediaType.VIDEO, "Morning beach.mp4", "contoh:pantai", 12 * SECOND, 1080, 1920, true),
     Media("s-kota", MediaType.VIDEO, "City street.mp4", "contoh:kota", 18 * SECOND, 1080, 1920, true),
@@ -11,60 +17,25 @@ val SAMPLE_VIDEOS = listOf(
     Media("s-kopi", MediaType.VIDEO, "Coffee.mp4", "contoh:kopi", 8 * SECOND, 1080, 1080, false),
     Media("s-hijau", MediaType.VIDEO, "Green screen.mp4", "contoh:hijau", 10 * SECOND, 1080, 1920, false),
 )
-val SAMPLE_IMAGES = listOf(Media("s-gunung", MediaType.IMAGE, "Mountain.jpg", "contoh:gunung", 0, 1920, 1080))
+/** Gambar contoh adalah file sungguhan, karena aplikasi membacanya lagi setiap kali proyek dibuka. */
+val SAMPLE_IMAGES by lazy {
+    val file = File.createTempFile("Mountain", ".png").apply { deleteOnExit() }
+    file.outputStream().use { scene("contoh:gunung", 1920, 1080).asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    listOf(Media("s-gunung", MediaType.IMAGE, "Mountain.jpg", Uri.fromFile(file).toString(), 0, 1920, 1080))
+}
+val sampleScenes: Map<String, ImageBitmap> by lazy { SAMPLE_VIDEOS.associate { it.uri to scene(it.uri, it.width / 2, it.height / 2) } }
 val SAMPLE_MUSIC = listOf(
     Media("s-akustik", MediaType.AUDIO, "Morning acoustic.mp3", "contoh:akustik", 45 * SECOND, hasAudio = true),
     Media("s-ketukan", MediaType.AUDIO, "Drum beat.mp3", "contoh:ketukan", 30 * SECOND, hasAudio = true),
 )
 
-val DEFAULT_STILL = 3 * SECOND
-
-fun Project.withMedia(m: Media): Project = if (media.any { it.id == m.id }) this else copy(media = media + m)
-
-/** Ukuran relatif supaya media muat utuh di kanvas, atau memenuhi kanvas kalau [fill]. */
-fun Project.fitted(m: Media, fill: Boolean = false): Pair<Float, Float> {
-    if (m.width == 0 || m.height == 0) return 1f to 1f
-    val kx = width.toFloat() / m.width
-    val ky = height.toFloat() / m.height
-    val k = if (fill) maxOf(kx, ky) else minOf(kx, ky)
-    return m.width * k / width to m.height * k / height
-}
-
-fun Project.layerFrom(m: Media, start: Long = 0): Layer {
-    val (w, h) = fitted(m)
-    val type = when (m.type) { MediaType.VIDEO -> LayerType.VIDEO; MediaType.IMAGE -> LayerType.IMAGE; MediaType.AUDIO -> LayerType.AUDIO }
-    return Layer(
-        newId(), type, m.name.substringBeforeLast('.'), start = start, mediaId = m.id, width = w, height = h,
-        sourceOut = if (m.duration > 0) roundToFrame(m.duration, fps) else DEFAULT_STILL,
-    )
-}
-
-fun textLayer(text: String, start: Long, length: Long = DEFAULT_STILL, style: TextStyle = TextStyle(text)) =
-    Layer(newId(), LayerType.TEXT, text.lineSequence().first().take(24), sourceOut = length, start = start, width = 0.9f, text = style.copy(text = text))
-
-fun Project.shapeLayer(kind: ShapeKind, start: Long, length: Long = DEFAULT_STILL): Layer {
-    val side = 0.4f
-    val line = kind == ShapeKind.LINE
-    return Layer(
-        newId(), if (line) LayerType.LINE else LayerType.SHAPE,
-        when (kind) { ShapeKind.RECT -> "Rectangle"; ShapeKind.ELLIPSE -> "Ellipse"; ShapeKind.TRIANGLE -> "Triangle"; ShapeKind.LINE -> "Line" },
-        sourceOut = length, start = start, width = if (line) 0.6f else side, height = if (line) 0.02f else side * width / height,
-        shape = ShapeStyle(kind, strokeWidth = if (line) 0.012f else 0f),
-    )
-}
-
-fun adjustmentLayer(start: Long, length: Long = DEFAULT_STILL) =
-    Layer(newId(), LayerType.ADJUSTMENT, "Adjustment", sourceOut = length, start = start)
-
-fun newProject(name: String, width: Int, height: Int, fps: Int): Project {
-    val now = System.currentTimeMillis()
-    val root = Composition(newId(), "Main timeline")
-    return Project(UUID.randomUUID().toString(), name, width, height, fps, root.id, listOf(root), createdAt = now, updatedAt = now)
-}
-
 private fun key(p: Prop, s: Double, v: Float, c: Curve = Curve.EaseInOut) = Keyframe(p, seconds(s), v, c)
 
-fun sampleProjects(): List<Project> = listOf(reels(), logo(), event())
+/** Diurutkan seperti di layar: yang terakhir diubah di atas. */
+fun sampleProjects(): List<Project> = listOf(reels(), logo(), event()).mapIndexed { i, p -> p.copy(updatedAt = p.updatedAt - i * 60_000) }
+
+/** Menaruh proyek di penyimpanan HP seolah pernah dibuat, sebelum aplikasinya dibuka. */
+fun install(projects: List<Project>) = ProjectFiles(File(RuntimeEnvironment.getApplication().filesDir, "projects")).let { files -> projects.forEach(files::save) }
 
 private fun reels(): Project {
     val (beach, city, _, coffee) = SAMPLE_VIDEOS

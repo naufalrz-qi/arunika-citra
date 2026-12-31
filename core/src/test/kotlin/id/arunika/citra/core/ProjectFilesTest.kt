@@ -1,0 +1,195 @@
+package id.arunika.citra.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.random.Random
+
+/** Semua jenis layer, mask, kurva, transisi, dan setelan, dengan nilai yang berbeda dari nilai bawaannya. */
+fun everything(id: String = "semua"): Project {
+    fun layer(id: String, type: LayerType) = Layer(
+        id, type, "Layer “$id”\n2", sourceOut = 9 * S + 7, sourceIn = S / 3, start = S, anchorClipId = "video", x = 0.1f, y = -0.7f, width = 1f / 3, height = 7.77f,
+        scale = 1.23456789f, rotation = -359.99f, opacity = 1e-7f, volume = 1.9f, fadeIn = 11, fadeOut = 12, hidden = true, locked = true,
+    )
+    val keys = Prop.entries.flatMapIndexed { i, p ->
+        listOf(Keyframe(p, i.toLong(), 0.1f * i, Curve.Hold), Keyframe(p, S, -0.3f, Curve.Bezier(0.1f, -1.7f, 0.9f, 2.4f)), Keyframe(p, 2 * S, 0f))
+    }
+    val looks = Adjustment(1.5f, -2.5f, 3.25f, -4f, 179.9f, ColorBand.entries.associateWith { BandShift(it.center / 3, -100f, 0.1f) })
+    val inner = Composition(
+        "dalam", "Dalam", layers = MaskShape.entries.map { layer("mask$it", LayerType.IMAGE).copy(mediaId = "gambar", mask = Mask(it, "teks", 0.2f, true, 0.3f, 0.4f, 0.55f, 0.66f, 12f)) },
+    )
+    val root = Composition(
+        "utama", "Utama",
+        mainTrack = listOf(
+            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
+            layer("gambar", LayerType.IMAGE).copy(mediaId = "gambar", keyframes = keys),
+            layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
+        ),
+        layers = listOf(
+            layer("musik", LayerType.AUDIO).copy(mediaId = "musik"),
+            layer("warna", LayerType.ADJUSTMENT).copy(adjustment = looks),
+            layer("garis", LayerType.LINE).copy(shape = ShapeStyle(ShapeKind.LINE, null, 0x00ABCDEF, 0.01f)),
+        ) + ShapeKind.entries.map { layer("bentuk$it", LayerType.SHAPE).copy(shape = ShapeStyle(it, 0x80102030, 0xFF000001, 0.5f)) } +
+            TextAlign.entries.map { layer("teks$it", LayerType.TEXT).copy(text = TextStyle("Halo \"dunia\" \\ 🎬\n", "f1", 0.07f, 0xCC112233, it, 0.01f, 0x00000000, true, true, true)) },
+        transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)),
+        markers = listOf(Marker("m1", 3 * S, "Ketukan 1"), Marker("m2", 4 * S, "", 0xFF9C86E0)),
+    )
+    return Project(
+        id, "Semua jenis", 2520, 1080, 25, "utama", listOf(root, inner),
+        listOf(
+            Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true),
+            Media("gambar", MediaType.IMAGE, "b.png", "content://b"), Media("musik", MediaType.AUDIO, "c.mp3", "content://c", 45 * S, hasAudio = true),
+        ),
+        listOf(FontFile("f1", "Huruf", "fonts/ab")), layersFollowClips = false, createdAt = 1_798_675_200_000, updatedAt = 1_798_675_200_123,
+    )
+}
+
+class ProjectFilesTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val files by lazy { ProjectFiles(temp.root) }
+    private fun file(p: Project, name: String) = File(files.folder(p.id), name)
+    private fun main(p: Project) = file(p, "project.json")
+    private fun backup(p: Project) = file(p, "project.backup.json")
+    private fun ready(id: String) = files.open(id) as Opened.Ready
+
+    @Test fun `proyek berisi semua jenis layer dibuka lagi sama persis`() {
+        val p = everything()
+        files.save(p)
+        assertEquals(Opened.Ready(p, fromBackup = false), ProjectFiles(temp.root).open(p.id))
+        assertEquals("Tidak ada file sementara yang tertinggal", listOf("project.json"), files.folder(p.id).list()!!.toList())
+        // Test ini hanya berarti kalau setiap jenis benar-benar ada di dalamnya.
+        val all = p.compositions.flatMap { it.all }
+        assertEquals(LayerType.entries.toSet(), all.map { it.type }.toSet())
+        assertEquals(MaskShape.entries.toSet(), all.mapNotNull { it.mask?.shape }.toSet())
+        assertEquals(Prop.entries.toSet(), all.flatMap { it.keyframes }.map { it.prop }.toSet())
+        assertEquals(TransitionType.entries.toSet(), p.root.transitions.map { it.type }.toSet())
+    }
+
+    /** File ini mewakili proyek yang sudah tersimpan di HP. Kalau test ini gagal, proyek lama tidak bisa dibuka lagi. */
+    @Test fun `file versi 1 yang sudah tersimpan tetap terbaca`() {
+        val text = checkNotNull(javaClass.getResource("/project-v1.json")) { "project-v1.json tidak ada" }.readText()
+        assertEquals(everything(), decodeProject(text))
+        assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
+    }
+
+    @Test fun `bentuknya mengikuti contoh di PRD`() {
+        val p = project(listOf(clip("k1", 6.0).copy(speedPercent = 200)), listOf(text("t1", 0.0, 2.0).copy(keyframes = listOf(Keyframe(Prop.OPACITY, 0, 0f), Keyframe(Prop.OPACITY, S, 1f, Curve.Hold)))))
+            .copy(createdAt = 1_798_614_000_000).putMarker(ROOT, Marker("r1", 1_058_400_000, "Ketukan 1"))
+        val json = encodeProject(p)
+        for (part in listOf(
+            """"schemaVersion":1""", """"createdAt":"2026-12-30T07:00:00Z"""", """"rootCompositionId":"root"""", """"mainTrack":[{"id":"k1","type":"video"""", """"speedPercent":200""",
+            """{"property":"opacity","time":0,"value":0.0,"curve":[0.0,0.0,1.0,1.0]}""", """"curve":"hold"""", """{"id":"r1","time":1058400000,"name":"Ketukan 1","color":"#FF5252"}""",
+        )) assertTrue("$part tidak ada di $json", part in json)
+    }
+
+    @Test fun `versi sebelumnya menjadi cadangan`() {
+        val p = everything()
+        files.save(p); assertFalse(backup(p).exists())
+        files.save(p.copy(name = "Kedua")); files.save(p.copy(name = "Ketiga"))
+        assertEquals("Ketiga", ready(p.id).project.name); assertEquals("Kedua", decodeProject(backup(p).readText()).name)
+    }
+
+    @Test fun `file yang terpotong di mana pun memakai cadangan`() {
+        val old = everything().copy(updatedAt = 1000)
+        files.save(old); files.save(old.copy(name = "Baru", updatedAt = 2000))
+        val whole = main(old).readBytes()
+        for (length in listOf(0, 1, whole.size / 4, whole.size / 2, whole.size - 1)) {
+            main(old).writeBytes(whole.copyOf(length))
+            assertEquals("Terpotong di $length", Opened.Ready(old, fromBackup = true), files.open(old.id))
+        }
+        main(old).writeBytes(ByteArray(whole.size)); assertTrue("Berisi nol", ready(old.id).fromBackup)
+        main(old).delete(); assertTrue("Tidak ada", ready(old.id).fromBackup)
+    }
+
+    @Test fun `file rusak tidak menimpa cadangan yang baik`() {
+        val old = everything()
+        files.save(old); files.save(old.copy(name = "Baru"))
+        main(old).writeText("{\"schemaVersion\":1,")
+        files.save(old.copy(name = "Setelah pulih"))
+        assertEquals("Setelah pulih", ready(old.id).project.name); assertEquals(old, decodeProject(backup(old).readText()))
+    }
+
+    @Test fun `file utama dan cadangan yang sama-sama rusak dilaporkan, bukan crash`() {
+        val p = everything(); files.save(p); files.save(p.copy(name = "Baru"))
+        main(p).writeText("bukan json"); backup(p).writeText("[]")
+        assertEquals(p.id, (files.open(p.id) as Opened.Damaged).id)
+    }
+
+    @Test fun `json yang benar tetapi isinya tidak bisa dibuka dianggap rusak`() {
+        val p = everything()
+        fun broken(what: String, change: (Project) -> Project) = try { decodeProject(encodeProject(change(p))); fail("$what lolos") } catch (_: IllegalArgumentException) {}
+        broken("Fps") { it.copy(fps = 0) }; broken("Ukuran") { it.copy(width = 0) }; broken("Timeline utama") { it.copy(rootCompositionId = "x") }
+        broken("Kecepatan") { it.copy(compositions = it.compositions.map { c -> c.mapLayers { l -> l.copy(speedPercent = 0) } }) }
+        broken("Composition hilang") { it.copy(compositions = it.compositions.take(1)) }
+        broken("Composition berisi dirinya sendiri") { it.copy(compositions = it.compositions.map { c -> c.mapLayers { l -> l.copy(compositionId = "utama") } }) }
+        for (text in listOf("", "null", "[]", "{}", "{\"schemaVersion\":\"x\"}", encodeProject(p).replace("#1C4ED8", "#12"), encodeProject(p).replace("\"hold\"", "\"tahan\""), encodeProject(p).replace("2026-12-31T00:00:00Z", "kemarin"))) {
+            try { decodeProject(text); fail("Lolos: ${text.take(60)}") } catch (_: IllegalArgumentException) {}
+        }
+    }
+
+    @Test fun `versi yang lebih baru ditolak tanpa menyentuh filenya`() {
+        val p = everything(); files.save(p); files.save(p)
+        main(p).writeText("""{"schemaVersion":2,"name":"Dari masa depan","isi":{"baru":true}}""")
+        fun state() = files.folder(p.id).listFiles()!!.associate { it.name to (it.readText() to it.lastModified()) }
+        val before = state()
+        assertEquals(Opened.Newer(p.id, "Dari masa depan"), files.open(p.id))
+        assertEquals(listOf(Opened.Newer(p.id, "Dari masa depan")), files.all())
+        try { files.save(p); fail("Tidak boleh ditimpa") } catch (_: NewerFormat) {}
+        assertEquals(before, state())
+    }
+
+    @Test fun `gagal menulis tidak mengubah yang sudah tersimpan`() {
+        val p = everything(); files.save(p)
+        // Folder dengan nama file sementara membuat penulisan gagal, seperti saat penyimpanan penuh.
+        val blocked = File(main(p).path + ".tmp").apply { mkdirs() }.also { File(it, "isi").writeText("") }
+        try { files.save(p.copy(name = "Baru")); fail("Seharusnya gagal") } catch (_: java.io.IOException) {}
+        assertEquals(Opened.Ready(p, fromBackup = false), files.open(p.id))
+        blocked.deleteRecursively(); File(main(p).path + ".tmp").writeText("{\"sisa")
+        files.save(p.copy(name = "Baru")); assertEquals("Baru", ready(p.id).project.name)
+    }
+
+    /** Proses lain menyimpan terus-menerus lalu dimatikan paksa di saat acak, seperti aplikasi yang ditutup paksa. */
+    @Test fun `dimatikan paksa saat menulis tidak pernah merusak proyek`() {
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        var last = 0
+        repeat(12) { round ->
+            val process = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), "id.arunika.citra.core.SaveForeverKt", temp.root.path, "$last").redirectErrorStream(true).start()
+            assertEquals("mulai", process.inputStream.bufferedReader().readLine())
+            Thread.sleep(Random.nextLong(5, 120))
+            process.destroyForcibly().waitFor()
+            val open = files.open("semua") as Opened.Ready
+            assertFalse("Putaran $round memakai cadangan", open.fromBackup)
+            val n = open.project.name.toInt(); assertTrue("Putaran $round: $n setelah $last", n > last); last = n
+            backup(open.project).takeIf { it.exists() }?.let { assertTrue(decodeProject(it.readText()).name.toInt() in n - 1..n) }
+        }
+        println("Tersimpan $last kali, dimatikan 12 kali")
+    }
+
+    @Test fun `dua puluh proyek besar terbaca di bawah 2 detik`() {
+        val clips = (1..50).map { clip("k$it", 6.0).copy(keyframes = (0..9).map { t -> Keyframe(Prop.X, t * S / 2, t / 10f) }) }
+        repeat(20) { files.save(project(clips, (1..20).map { text("t$it", it.toDouble(), 3.0) }).copy(id = "p$it")) }
+        val size = main(ready("p0").project).length() / 1024
+        val from = System.nanoTime(); val all = ProjectFiles(temp.root).all(); val ms = (System.nanoTime() - from) / 1_000_000
+        println("20 proyek @ $size KB terbaca dalam $ms ms")
+        assertEquals(20, all.count { it is Opened.Ready }); assertTrue("$ms ms", ms < 2000)
+    }
+
+    @Test fun `duplikat membawa fontnya dan hapus tidak menyisakan apa pun`() {
+        val (path, font) = files.newFont("semua"); font.writeText("isi font")
+        val p = everything().copy(fonts = listOf(FontFile("f1", "Huruf", path))); files.save(p)
+        files.duplicate(p.id, p.copy(id = "salinan", name = "Salinan")); files.delete(p.id)
+        assertFalse(files.folder(p.id).exists()); assertNull(files.open(p.id))
+        assertEquals("Salinan", ready("salinan").project.name); assertEquals("isi font", File(files.folder("salinan"), path).readText())
+    }
+
+    @Test fun `folder tanpa proyek diabaikan`() {
+        File(temp.root, "kosong").mkdirs(); files.newFont("baru").second.writeText("x")
+        assertEquals(emptyList<Opened>(), files.all()); assertEquals(emptyList<Opened>(), ProjectFiles(File(temp.root, "belum ada")).all())
+    }
+}

@@ -1,8 +1,8 @@
 # Arunika Citra
 
-Prototype editor video untuk Android. Tampilan dan logika editnya sudah bisa dicoba, tetapi **mesin videonya belum ada**: aplikasi ini belum membaca video asli dan belum membuat file hasil.
+Editor video untuk Android yang masih dikerjakan. Proyek sudah tersimpan di HP dan bisa berisi gambar, teks, dan shape. **Video dan musik belum bisa diambil dari HP, dan export belum membuat file**.
 
-Nama dan ID aplikasinya masih sementara. Tampilannya berbahasa Inggris.
+Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 ## Yang sudah bisa dicoba
 
@@ -14,19 +14,24 @@ Nama dan ID aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri
 - **Ukuran kanvas** bebas dalam piksel atau rasio, dan bisa diganti di tengah jalan
 - **Undo dan redo** 100 langkah
+- **Simpan otomatis**: proyek tersimpan paling lambat 1 detik setelah diedit. Versi sebelumnya disimpan sebagai cadangan, dan dipakai kalau file utamanya rusak
+- **Catatan kejadian** di Settings: waktu buka, simpan, export, dan error. Hanya keluar dari HP kalau dibagikan sendiri
 - **Engine test** di Settings: mesin video sungguhan (MediaCodec dan OpenGL ES) memutar dan meng-export adegan berat, lalu memeriksa hasilnya sendiri. Mesin ini belum dipakai editor
 
 ## Yang masih simulasi
 
 | Bagian | Yang terjadi sekarang |
 | --- | --- |
-| Klip video dan musik | Klip contoh yang digambar aplikasi. Gambar dan font bisa diambil dari HP |
-| Suara | Tidak diputar. Volume dan fade terlihat di gelombangnya |
+| Klip video dan musik | Belum bisa diambil dari HP. Gambar dan font sudah bisa |
+| Suara | Belum ada |
 | Proxy dan export | Hanya menampilkan kemajuan. Tidak ada file yang dibuat |
-| Chroma key | Hanya bekerja di klip contoh Green screen |
-| Penyimpanan proyek | Belum ada. Proyek kembali ke contoh saat aplikasi ditutup |
+| Chroma key | Setelannya tersimpan, tetapi belum terlihat hasilnya |
 
 Aplikasi ini tidak meminta izin apa pun dan tidak memakai internet.
+
+## Penyimpanan proyek
+
+Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`, `project.backup.json`, dan font yang dipakai. Gambar tidak disalin, jadi gambar yang dihapus dari HP akan ditandai hilang. Menghapus aplikasi juga menghapus semua proyeknya.
 
 ## Memasang di HP
 
@@ -43,7 +48,7 @@ Buka folder ini di Android Studio versi stabil terbaru, atau lewat terminal deng
 
 Test di `app` menjalankan aplikasi tanpa emulator, dan menyimpan tangkapan layarnya di `app/build/layar`.
 
-- `core`: logika edit dalam Kotlin murni, tanpa Android
+- `core`: logika edit dan penyimpanan proyek dalam Kotlin murni, tanpa Android
 - `app`: layar, timeline, preview, dan panel dengan Jetpack Compose
 
 ## Membuat APK rilis

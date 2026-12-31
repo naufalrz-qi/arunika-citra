@@ -30,6 +30,9 @@ data class History(
 
     fun cancelGesture(): History = gestureBase?.let { copy(project = it, gestureBase = null) } ?: this
 
+    /** Mengubah semua langkah sekaligus tanpa menambah langkah undo. Untuk hal yang bukan hasil edit, misalnya file yang hilang. */
+    fun everywhere(change: (Project) -> Project): History = History(change(project), past.map(change), future.map(change), gestureBase?.let(change))
+
     fun undo(): History {
         val h = endGesture()
         val last = h.past.lastOrNull() ?: return h

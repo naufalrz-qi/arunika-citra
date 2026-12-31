@@ -1,16 +1,22 @@
 package id.arunika.citra.core
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Kelompok warna untuk HSL. [center] adalah posisinya di roda warna, dalam derajat. */
+@Serializable
 enum class ColorBand(val center: Float) {
-    RED(0f), ORANGE(30f), YELLOW(60f), GREEN(120f), AQUA(180f), BLUE(240f), PURPLE(270f), MAGENTA(300f)
+    @SerialName("red") RED(0f), @SerialName("orange") ORANGE(30f), @SerialName("yellow") YELLOW(60f),
+    @SerialName("green") GREEN(120f), @SerialName("aqua") AQUA(180f),
+    @SerialName("blue") BLUE(240f), @SerialName("purple") PURPLE(270f), @SerialName("magenta") MAGENTA(300f)
 }
 
 /** Perubahan satu kelompok warna, masing-masing -100 sampai 100. Saturation -100 menghilangkan warnanya. */
+@Serializable
 data class BandShift(val hue: Float = 0f, val saturation: Float = 0f, val lightness: Float = 0f)
 
 private val BANDS = ColorBand.entries

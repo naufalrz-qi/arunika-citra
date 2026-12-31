@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.AppModel
 import id.arunika.citra.CrashLog
+import id.arunika.citra.EventLog
 import id.arunika.citra.Screen
 import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.count
@@ -60,7 +61,9 @@ fun ExportScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
         else -> null
     }
     if (phase == Phase.RUNNING) LaunchedEffect(Unit) {
+        app.log("export", "${p.id} ${preset.name}, simulated")
         while (progress < 1f) { delay(60); progress = (progress + 0.012f).coerceAtMost(1f) }
+        app.log("export", "${p.id} finished, simulated")
         phase = Phase.DONE
     }
     ScreenBar("Export") { app.back() }
@@ -81,7 +84,7 @@ fun ExportScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
         Gap(12)
         when {
             blocked != null -> Text(blocked, color = Citra.Alert)
-            phase == Phase.PICK -> Text("This is a simulation. There is no video engine yet, so no file is created.", color = Citra.Dim)
+            phase == Phase.PICK -> Text("This is a simulation. Real export comes in a later version, so no file is created.", color = Citra.Dim)
             phase == Phase.RUNNING -> {
                 Text("Simulating ${preset.label}, ${(progress * 100).toInt()}%", Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
                 LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(), trackColor = Citra.Control)
@@ -148,11 +151,15 @@ fun SettingsScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) 
                 Wide("Delete report") { CrashLog.clear(context); crash = null }
             }
         }
+        Section("Event log") {
+            Text("Records when projects are opened, saved, and exported, plus any errors. It stays on this phone unless you share it.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
+            Wide("Share log") { shareText(context, EventLog.read(context)) }
+        }
         Section("Engine test") {
             Text("Checks whether this phone can play and export three stacked videos with the real video engine.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
             Wide("Open engine test") { app.go(Screen.ENGINE) }
         }
-        Section("About") { Text("Arunika Citra ${id.arunika.citra.BuildConfig.VERSION_NAME}, interface prototype. Projects reset to the samples each time the app closes.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim) }
+        Section("About") { Text("Arunika Citra ${id.arunika.citra.BuildConfig.VERSION_NAME}. Projects are saved on this phone automatically. If you uninstall the app, they are deleted too.", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim) }
         Gap(12)
     }
 }

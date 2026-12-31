@@ -65,12 +65,4 @@ class PixelTest : Shots() {
         assertTrue(open(p, shape, adj, at = seconds(1.9)).at(0.5f, 0.5f).near(0x404040, 3))
         assertTrue(open(p, shape, adj, at = seconds(2.0)).at(0.5f, 0.5f).near(0x8C8C8C, 6))
     }
-
-    @Test fun `simulasi chroma key memperlihatkan layer di bawahnya`() {
-        val p = base()
-        val v = p.layerFrom(green).copy(sourceOut = 4 * SECOND, width = 1f, height = 1f)
-        assertTrue(open(p, back(p), v).at(0.1f, 0.1f).near(greenPx))
-        assertTrue(open(p, back(p), v.copy(chromaKey = ChromaKey())).at(0.1f, 0.1f).near(redPx)); shot("32-chroma")
-        assertTrue("Kunci biru tidak menghapus hijau", open(p, back(p), v.copy(chromaKey = ChromaKey(0xFF1C4ED8))).at(0.1f, 0.1f).near(greenPx))
-    }
 }

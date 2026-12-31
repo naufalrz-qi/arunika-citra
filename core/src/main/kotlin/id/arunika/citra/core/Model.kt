@@ -1,5 +1,7 @@
 package id.arunika.citra.core
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /** 1 detik. Habis dibagi 24, 25, 30, dan 60 fps, jadi batas frame selalu bilangan bulat. */
@@ -13,8 +15,10 @@ fun floorToFrame(t: Long, fps: Int): Long = frameTicks(fps).let { f -> Math.floo
 fun seconds(s: Double): Long = Math.round(s * SECOND)
 fun newId(): String = UUID.randomUUID().toString().take(8)
 
-enum class MediaType { VIDEO, IMAGE, AUDIO }
+@Serializable
+enum class MediaType { @SerialName("video") VIDEO, @SerialName("image") IMAGE, @SerialName("audio") AUDIO }
 
+@Serializable
 data class Media(
     val id: String,
     val type: MediaType,
@@ -28,8 +32,15 @@ data class Media(
     val missing: Boolean = false,
 )
 
-data class FontFile(val id: String, val name: String, val path: String)
+@Serializable
+data class FontFile(
+    val id: String,
+    val name: String,
+    /** Relatif terhadap folder proyek, jadi tetap benar saat proyeknya diduplikat atau dipindah. */
+    val path: String,
+)
 
+@Serializable
 data class Project(
     val id: String,
     val name: String,
@@ -41,9 +52,9 @@ data class Project(
     val media: List<Media> = emptyList(),
     val fonts: List<FontFile> = emptyList(),
     val layersFollowClips: Boolean = true,
-    val schemaVersion: Int = 1,
-    val createdAt: Long = 0,
-    val updatedAt: Long = 0,
+    val schemaVersion: Int = SCHEMA_VERSION,
+    val createdAt: UtcMillis = 0,
+    val updatedAt: UtcMillis = 0,
 ) {
     val frame: Long get() = frameTicks(fps)
     val root: Composition get() = composition(rootCompositionId)
@@ -72,6 +83,7 @@ data class Project(
     }
 }
 
+@Serializable
 data class Composition(
     val id: String,
     val name: String,
@@ -98,12 +110,18 @@ data class Composition(
     fun mapLayers(f: (Layer) -> Layer): Composition = copy(mainTrack = mainTrack.map(f), layers = layers.map(f))
 }
 
-enum class LayerType { VIDEO, IMAGE, AUDIO, TEXT, SHAPE, LINE, ADJUSTMENT, COMPOSITION }
+@Serializable
+enum class LayerType {
+    @SerialName("video") VIDEO, @SerialName("image") IMAGE, @SerialName("audio") AUDIO,
+    @SerialName("text") TEXT, @SerialName("shape") SHAPE, @SerialName("line") LINE,
+    @SerialName("adjustment") ADJUSTMENT, @SerialName("composition") COMPOSITION,
+}
 
 /**
  * Satu elemen di timeline. Panjangnya selalu berasal dari potongan sumber dan kecepatan.
  * Untuk teks, shape, gambar, dan adjustment, "sumber" tidak terbatas dan kecepatannya tetap 100.
  */
+@Serializable
 data class Layer(
     val id: String,
     val type: LayerType,
@@ -147,6 +165,7 @@ data class Layer(
 /** Jumlah beserta bendanya, misalnya "1 clip" dan "2 clips". */
 fun count(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
 
+@Serializable
 data class Adjustment(
     val brightness: Float = 0f,
     val contrast: Float = 0f,
@@ -165,9 +184,11 @@ data class Adjustment(
         copy(bands = if (shift == BandShift()) bands - band else bands + (band to shift))
 }
 
-enum class MaskShape { RECT, ELLIPSE, SPLIT, LAYER }
+@Serializable
+enum class MaskShape { @SerialName("rect") RECT, @SerialName("ellipse") ELLIPSE, @SerialName("split") SPLIT, @SerialName("layer") LAYER }
 
 /** Posisi dan ukuran mask bentuk dasar relatif terhadap layernya, jadi ikut bergerak bersama layer. */
+@Serializable
 data class Mask(
     val shape: MaskShape,
     val sourceLayerId: String? = null,
@@ -180,40 +201,48 @@ data class Mask(
     val rotation: Float = 0f,
 )
 
-data class ChromaKey(val color: Long = 0xFF00B140, val tolerance: Float = 0.35f, val softness: Float = 0.1f)
+@Serializable
+data class ChromaKey(val color: Argb = 0xFF00B140, val tolerance: Float = 0.35f, val softness: Float = 0.1f)
 
-enum class TextAlign { LEFT, CENTER, RIGHT }
+@Serializable
+enum class TextAlign { @SerialName("left") LEFT, @SerialName("center") CENTER, @SerialName("right") RIGHT }
 
+@Serializable
 data class TextStyle(
     val text: String,
     val font: String = "sans",
     /** Tinggi huruf relatif terhadap tinggi kanvas. */
     val size: Float = 0.06f,
-    val color: Long = 0xFFFFFFFF,
+    val color: Argb = 0xFFFFFFFF,
     val align: TextAlign = TextAlign.CENTER,
     val strokeWidth: Float = 0f,
-    val strokeColor: Long = 0xFF000000,
+    val strokeColor: Argb = 0xFF000000,
     val bold: Boolean = false,
     val italic: Boolean = false,
     val underline: Boolean = false,
 )
 
-enum class ShapeKind { RECT, ELLIPSE, TRIANGLE, LINE }
+@Serializable
+enum class ShapeKind { @SerialName("rect") RECT, @SerialName("ellipse") ELLIPSE, @SerialName("triangle") TRIANGLE, @SerialName("line") LINE }
 
+@Serializable
 data class ShapeStyle(
     val kind: ShapeKind,
-    val fill: Long? = 0xFFF7D070,
-    val strokeColor: Long = 0xFFFFFFFF,
+    val fill: Argb? = 0xFFF7D070,
+    val strokeColor: Argb = 0xFFFFFFFF,
     /** Tebal garis relatif terhadap lebar kanvas. */
     val strokeWidth: Float = 0f,
 )
 
-enum class TransitionType { CROSSFADE, FADE_BLACK, SLIDE }
+@Serializable
+enum class TransitionType { @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE }
 
 /** Berada tepat di tengah batas dua klip, jadi durasi total tidak berubah. */
+@Serializable
 data class Transition(val leftId: String, val rightId: String, val type: TransitionType, val duration: Long)
 
-data class Marker(val id: String, val time: Long, val name: String, val color: Long = 0xFFFF5252)
+@Serializable
+data class Marker(val id: String, val time: Long, val name: String, val color: Argb = 0xFFFF5252)
 
 /** Penolakan yang alasannya boleh langsung ditampilkan ke pengguna. */
 class EditRejected(val reason: String) : Exception(reason)

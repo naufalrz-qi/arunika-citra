@@ -409,7 +409,7 @@ private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer,
         val aspect = if (media.height == 0) 1f else media.width.toFloat() / media.height
         val tile = Size((size.height * aspect).coerceAtLeast(12f), size.height)
         visible(scale, start, tile.width) { x ->
-            translate(x, 0f) { with(renderer) { media(media, null, l.sourceAt(scale.time(x)).coerceAtLeast(0), tile) } }
+            translate(x, 0f) { with(renderer) { media(media, tile) } }
         }
         if (media.hasAudio) waveform(scale, l, start, length, s.project.fps, Color.White.copy(alpha = 0.55f), 13.dp.toPx())
     }

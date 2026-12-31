@@ -33,7 +33,9 @@ class FlowTest : Shots() {
         tap("New project"); tap("16:9"); tap("60"); tap("Create project")
         assertEquals(1920 to 60, s.project.width to s.project.fps)
         ui.onNodeWithText("Export").assertIsNotEnabled()
-        tap("Import"); tap("Concert"); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
+        tap("Import"); ui.onNodeWithText("Video import isn't ready yet.", substring = true).assertExists(); shot("16b-impor-video"); tap("Music"); ui.onNodeWithText("Music import isn't ready yet.", substring = true).assertExists(); tap("Close panel")
+        // Klip contoh dimasukkan langsung, karena impor video baru ada di bagian berikutnya.
+        val m = SAMPLE_VIDEOS[2]; s.add(s.project.withMedia(m).layerFrom(m), main = true, m); s.proxies[m.id] = 0f; s.clearSelection(); ui.mainClock.advanceTimeBy(6000); ui.waitForIdle()
         assertEquals("Proxy simulasi selesai", true, s.proxies.values.all { it >= 1f })
         assertEquals(1, s.comp.mainTrack.size)
         s.seek(4 * SECOND); tap("Split at playhead")
@@ -119,13 +121,14 @@ class FlowTest : Shots() {
 
     @Test fun `file hilang menahan export sampai diganti`() {
         app.open(app.projects[2]); s.select(s.comp.mainTrack[2].id); ui.waitForIdle(); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsNotEnabled(); tap("Back")
-        tap("Choose file"); ui.onNodeWithText("Coffee").performScrollTo(); tap("Coffee")
+        tap("Choose file"); ui.onNodeWithText("comes in the next version", substring = true).assertExists()
+        s.runEdit { it.relink("s-hilang", SAMPLE_VIDEOS[3]) }; ui.waitForIdle()
         assertTrue(s.message!!.contains("is shorter")); tap("Export"); ui.onNodeWithText("Start simulated export").assertIsEnabled()
     }
 
     @Test fun `putar berhenti di akhir`() { reels(12.5); tap("Play"); ui.mainClock.advanceTimeBy(1500); ui.waitForIdle(); assertEquals(s.duration, s.playhead); assertTrue(!s.playing) }
 
-    @Test fun `kelola proyek dan editan tersimpan selama aplikasi terbuka`() {
+    @Test fun `kelola proyek dan editan tetap ada saat layar dibuat ulang`() {
         reels(); s.select(s.comp.mainTrack[0].id); s.delete(); s.clearSelection(); app.back(); ui.waitForIdle()
         assertEquals(2, app.projects[0].root.mainTrack.size)
         tap("Menu Beach reel"); tap("Duplicate"); assertEquals("Beach reel copy", app.projects[1].name)

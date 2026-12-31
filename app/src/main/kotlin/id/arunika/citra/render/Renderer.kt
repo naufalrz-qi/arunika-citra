@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.core.Adjustment
-import id.arunika.citra.core.ChromaKey
 import id.arunika.citra.core.ColorShifter
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.Layer
@@ -48,7 +47,6 @@ import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
-import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.ShapeKind
 import id.arunika.citra.core.ShapeStyle
 import id.arunika.citra.core.TextAlign
@@ -57,7 +55,6 @@ import id.arunika.citra.core.adjustmentAt
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.valueAt
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -78,17 +75,18 @@ data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rot
 private const val MAX_SHIFT_PIXELS = 600_000f
 
 class Renderer(private val assets: Assets) {
-    private data class TextKey(val style: TextStyle, val width: Int, val px: Float)
+    private data class TextKey(val style: TextStyle, val width: Int, val px: Float, val font: Typeface)
     private val layouts = LruCache<TextKey, StaticLayout>(64)
     private val shifters = LruCache<Adjustment, ColorShifter>(4)
 
     private fun layout(style: TextStyle, width: Float, px: Float): StaticLayout {
-        val key = TextKey(style, width.toInt().coerceAtLeast(1), px)
+        val font = assets.typeface(style.font)
+        val key = TextKey(style, width.toInt().coerceAtLeast(1), px, font)
         layouts.get(key)?.let { return it }
         val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.SUBPIXEL_TEXT_FLAG).apply {
             val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
             // Font yang tidak punya versi tebal atau miring ditebalkan dan dimiringkan oleh Android.
-            typeface = Typeface.create(assets.typeface(style.font), face); isUnderlineText = style.underline
+            typeface = Typeface.create(font, face); isUnderlineText = style.underline
             textSize = px.coerceAtLeast(1f)
         }
         val align = when (style.align) {
@@ -246,7 +244,7 @@ class Renderer(private val assets: Assets) {
     private fun DrawScope.content(p: Project, item: DrawItem, b: Rect, canvas: Size) {
         val l = item.layer
         when (l.type) {
-            LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), l, item.source, b.size) }
+            LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), b.size) }
             LayerType.TEXT -> l.text?.let { text(it, b, canvas, l.valueAt(Prop.SCALE, item.local)) }
             LayerType.SHAPE, LayerType.LINE -> l.shape?.let { shape(it, b, canvas) }
             LayerType.COMPOSITION -> translate(b.left, b.top) {
@@ -258,31 +256,14 @@ class Renderer(private val assets: Assets) {
         }
     }
 
-    fun DrawScope.media(m: Media?, l: Layer?, source: Long, area: Size) = clipRect(0f, 0f, area.width, area.height) {
-        val bitmap = m?.let { assets.bitmaps[it.id] }
+    fun DrawScope.media(m: Media?, area: Size) = clipRect(0f, 0f, area.width, area.height) {
+        val bitmap = m?.let { assets.bitmaps[it.uri] }
         when {
             m == null || m.missing -> missing(m?.name ?: "", area)
             bitmap != null -> drawImage(bitmap, dstOffset = IntOffset.Zero, dstSize = IntSize(area.width.toInt() + 1, area.height.toInt() + 1))
-            else -> {
-                val t = source.toFloat() / SECOND
-                drawScene(m.uri, area.width, area.height, t, greenAlpha(m, l?.chromaKey))
-                if (l?.type == LayerType.VIDEO) sourceClock(t, area)
-            }
+            // Gambarnya masih dibaca dari file.
+            else -> drawRect(Color(0xFF5A5A5A), size = area)
         }
-    }
-
-    /** Chroma key asli butuh mesin video. Di sini hanya latar klip "Layar hijau" yang memudar. */
-    private fun greenAlpha(m: Media, key: ChromaKey?): Float =
-        if (key == null || key.color != ChromaKey().color || m.uri != "contoh:hijau") 1f else (1f - (key.tolerance - 0.1f) / (0.05f + key.softness)).coerceIn(0f, 1f)
-
-    private fun DrawScope.sourceClock(t: Float, area: Size) {
-        val px = minOf(area.width, area.height) * 0.045f
-        if (px < 7f) return
-        val paint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            textSize = px; color = android.graphics.Color.WHITE; typeface = assets.typeface("ramping"); textAlign = AndroidPaint.Align.CENTER
-            setShadowLayer(px * 0.15f, 0f, 0f, android.graphics.Color.BLACK)
-        }
-        drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "Source %.1f s", t), area.width / 2, area.height - px * 0.8f, paint)
     }
 
     private fun DrawScope.missing(name: String, area: Size) {

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.arunika.citra.AppModel
 import id.arunika.citra.Screen
+import id.arunika.citra.Unreadable
 import id.arunika.citra.core.FPS_CHOICES
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.canvasSize
@@ -71,11 +72,13 @@ fun ProjectsScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
         Text("Arunika Citra", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
         IconAction(Icons.Gear, "Settings") { app.go(Screen.SETTINGS) }
     }
-    if (app.projects.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp), Arrangement.Center) {
+    app.problem?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Citra.Alert) }
+    if (app.loading) Box(Modifier.weight(1f)) else if (app.projects.isEmpty() && app.unreadable.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp), Arrangement.Center) {
         Text("No projects yet", style = MaterialTheme.typography.titleLarge)
-        Text("Create a project, then add your first video or image.", Modifier.padding(top = 6.dp), color = Citra.Dim)
+        Text("Create a project, then add your first image or text.", Modifier.padding(top = 6.dp), color = Citra.Dim)
     } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
         items(app.projects, key = { it.id }) { ProjectRow(app, it, Modifier.animateItem()) }
+        items(app.unreadable, key = { it.id }) { UnreadableRow(app, it, Modifier.animateItem()) }
     }
     Button({ app.go(Screen.CREATE) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp), shape = RoundedCornerShape(8.dp)) {
         Icon(Icons.Plus, null, Modifier.size(22.dp)); Text("New project", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
@@ -93,7 +96,9 @@ private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
                 Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${clock(p.duration)}, ${p.fps} fps, ${ratioLabel(p)}", style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
                 val missing = p.missingMedia().size
-                if (missing > 0) Text("${count(missing, "missing file")}", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
+                val backup = app.restored[p.id]
+                if (backup != null) Text("Damaged file. Using the backup from ${moment(backup)}.", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
+                else if (missing > 0) Text("${count(missing, "missing file")}", style = MaterialTheme.typography.bodyMedium, color = Citra.Alert)
                 else Text(ago(p.updatedAt), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
             }
             Box {
@@ -109,15 +114,35 @@ private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
     }
     when (dialog) {
         "rename" -> AskDialog("Rename project", p.name, "Save", onDismiss = { dialog = "" }) { app.rename(p, it); dialog = "" }
-        "delete" -> AlertDialog(
-            { dialog = "" }, containerColor = Citra.Raised,
-            title = { Text("Delete “${p.name}”?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("This can't be undone. Your original videos and images stay on the phone.") },
-            confirmButton = { TextButton({ dialog = ""; app.delete(p) }) { Text("Delete project", color = Citra.Alert) } },
-            dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
-        )
+        "delete" -> DeleteDialog(p.name, { dialog = "" }) { app.delete(p.id) }
     }
 }
+
+/** Proyek dari versi yang lebih baru tidak diberi tombol hapus, karena masih bisa dibuka setelah aplikasinya diperbarui. */
+@Composable
+private fun UnreadableRow(app: AppModel, u: Unreadable, modifier: Modifier) {
+    var asking by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(u.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (u.newer) "Made with a newer version of Arunika Citra. Update the app to open it." else "This project's file and its backup are both damaged, so it can't be opened.",
+                style = MaterialTheme.typography.bodyMedium, color = Citra.Alert,
+            )
+        }
+        if (!u.newer) IconAction(Icons.Trash, "Delete ${u.name}") { asking = true }
+    }
+    if (asking) DeleteDialog(u.name, { asking = false }) { app.delete(u.id) }
+}
+
+@Composable
+private fun DeleteDialog(name: String, onDismiss: () -> Unit, onDelete: () -> Unit) = AlertDialog(
+    onDismiss, containerColor = Citra.Raised,
+    title = { Text("Delete “$name”?", style = MaterialTheme.typography.titleLarge) },
+    text = { Text("This can't be undone. Your original videos and images stay on the phone.") },
+    confirmButton = { TextButton({ onDismiss(); onDelete() }) { Text("Delete project", color = Citra.Alert) } },
+    dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+)
 
 @Composable
 fun Thumbnail(renderer: Renderer, p: Project) = Canvas(

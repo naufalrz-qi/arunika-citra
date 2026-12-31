@@ -1,12 +1,17 @@
 package id.arunika.citra.core
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
+@Serializable
 enum class Prop(val min: Float, val max: Float) {
-    X(-4f, 5f), Y(-4f, 5f),
-    WIDTH(0.01f, 8f), HEIGHT(0.01f, 8f), SCALE(0f, 10f),
-    ROTATION(-3600f, 3600f), OPACITY(0f, 1f), VOLUME(0f, 2f),
-    BRIGHTNESS(-100f, 100f), CONTRAST(-100f, 100f), SATURATION(-100f, 100f), TEMPERATURE(-100f, 100f), HUE(-180f, 180f),
+    @SerialName("x") X(-4f, 5f), @SerialName("y") Y(-4f, 5f),
+    @SerialName("width") WIDTH(0.01f, 8f), @SerialName("height") HEIGHT(0.01f, 8f), @SerialName("scale") SCALE(0f, 10f),
+    @SerialName("rotation") ROTATION(-3600f, 3600f), @SerialName("opacity") OPACITY(0f, 1f), @SerialName("volume") VOLUME(0f, 2f),
+    @SerialName("brightness") BRIGHTNESS(-100f, 100f), @SerialName("contrast") CONTRAST(-100f, 100f),
+    @SerialName("saturation") SATURATION(-100f, 100f),
+    @SerialName("temperature") TEMPERATURE(-100f, 100f), @SerialName("hue") HUE(-180f, 180f),
 }
 
 /** Properti yang diberi keyframe bersama-sama, supaya posisi X dan Y tidak terpisah. */
@@ -21,6 +26,7 @@ enum class PropGroup(val props: List<Prop>) {
 
 val Prop.group: PropGroup get() = PropGroup.entries.first { this in it.props }
 
+@Serializable(CurveAsJson::class)
 sealed interface Curve {
     /** Nilainya ditahan sampai keyframe berikutnya. */
     data object Hold : Curve
@@ -37,7 +43,8 @@ sealed interface Curve {
 }
 
 /** [time] dihitung dari awal layer. [curve] berlaku dari keyframe ini sampai keyframe berikutnya. */
-data class Keyframe(val prop: Prop, val time: Long, val value: Float, val curve: Curve = Curve.Linear)
+@Serializable
+data class Keyframe(@SerialName("property") val prop: Prop, val time: Long, val value: Float, val curve: Curve = Curve.Linear)
 
 private fun cubic(a: Double, b: Double, c: Double, d: Double, u: Double): Double {
     val v = 1 - u

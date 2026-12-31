@@ -1,7 +1,7 @@
 package id.arunika.citra.render
 
 import android.content.ContentResolver
-import android.content.Context
+import android.content.Intent
 import android.graphics.ImageDecoder
 import android.graphics.Typeface
 import android.net.Uri
@@ -32,52 +32,69 @@ val BUILT_IN_FONTS = listOf(
 /** Font ini sudah di ketebalan paling berat, jadi tidak bisa ditebalkan lagi. */
 const val HEAVIEST_FONT = "tebal"
 
-private const val MAX_IMAGE_SIDE = 2048
+const val MAX_IMAGE_SIDE = 2048
+/** Cukup untuk gambar kecil di daftar proyek. */
+const val THUMB_SIDE = 256
 
-/** Gambar dan font yang sudah dibaca. Hanya hidup selama aplikasi terbuka. */
+/** Gambar dan font yang sudah dibaca. Hanya hidup selama aplikasi terbuka, dan dibaca lagi dari file aslinya setelah itu. */
 class Assets {
+    /** Kuncinya uri media. ID media bisa sama di dua proyek hasil duplikat yang gambarnya sudah berbeda. */
     val bitmaps = mutableStateMapOf<String, ImageBitmap>()
     private val typefaces = mutableStateMapOf<String, Typeface>()
 
-    fun typeface(id: String): Typeface = typefaces.getOrPut(id) {
-        BUILT_IN_FONTS.find { it.id == id }?.let { Typeface.create(it.family, Typeface.NORMAL) } ?: Typeface.DEFAULT
-    }
+    /** Font sendiri yang belum selesai dimuat, atau filenya hilang, sementara memakai font bawaan. */
+    fun typeface(id: String): Typeface = typefaces[id]
+        ?: BUILT_IN_FONTS.find { it.id == id }?.let { b -> Typeface.create(b.family, Typeface.NORMAL).also { typefaces[id] = it } }
+        ?: Typeface.DEFAULT
 
     /** Dipanggil di luar thread tampilan. Foto besar diperkecil saat dibaca, supaya memori tidak habis. */
+    fun loadImage(resolver: ContentResolver, uri: String, maxSide: Int): ImageBitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, Uri.parse(uri))) { d, info, _ ->
+            val big = maxOf(info.size.width, info.size.height)
+            if (big > maxSide) {
+                val k = maxSide.toFloat() / big
+                d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+            }
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.asImageBitmap()
+
+    /** Gambar yang baru dipilih pengguna. */
     fun readImage(resolver: ContentResolver, uri: Uri): Pair<Media, ImageBitmap> {
         val name = displayName(resolver, uri)
         val bitmap = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { d, info, _ ->
-                val big = maxOf(info.size.width, info.size.height)
-                if (big > MAX_IMAGE_SIDE) {
-                    val k = MAX_IMAGE_SIDE.toFloat() / big
-                    d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
-                }
-                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
+            loadImage(resolver, uri.toString(), MAX_IMAGE_SIDE)
         } catch (e: Exception) {
             throw EditRejected("“$name” can't be read as an image. Choose a JPG, PNG, or WebP file.")
         } catch (e: OutOfMemoryError) {
             throw EditRejected("“$name” is too large for this phone's memory. Make the image smaller first.")
         }
-        return Media(newId(), MediaType.IMAGE, name, uri.toString(), width = bitmap.width, height = bitmap.height) to bitmap.asImageBitmap()
+        return Media(newId(), MediaType.IMAGE, name, uri.toString(), width = bitmap.width, height = bitmap.height) to bitmap
     }
 
-    /** Font disalin ke penyimpanan aplikasi, jadi tetap ada walaupun file aslinya dipindah. */
-    fun readFont(context: Context, uri: Uri): FontFile {
-        val name = displayName(context.contentResolver, uri)
-        val file = File(context.filesDir, "font/${newId()}").apply { parentFile!!.mkdirs() }
-        val typeface = try {
-            context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
-            Typeface.Builder(file).build()
-        } catch (e: Exception) { null }
-        if (typeface == null) {
+    /** Meminta izin baca yang tetap berlaku setelah aplikasi ditutup dan HP dinyalakan ulang. False kalau aplikasi asalnya menolak. */
+    fun keepAccess(resolver: ContentResolver, uri: Uri): Boolean = try {
+        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); true
+    } catch (e: SecurityException) { false }
+
+    /** Font disalin ke [file] di dalam folder proyek, jadi tetap ada walaupun file aslinya dipindah. */
+    fun readFont(resolver: ContentResolver, uri: Uri, path: String, file: File): FontFile {
+        val name = displayName(resolver, uri)
+        val font = FontFile(newId(), name.substringBeforeLast('.'), path)
+        try { resolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } } } catch (e: Exception) { file.delete() }
+        if (!load(font.id, file)) {
             file.delete()
             throw EditRejected("“$name” can't be read as a font. Choose a TTF or OTF file.")
         }
-        val font = FontFile(newId(), name.substringBeforeLast('.'), file.path)
-        typefaces[font.id] = typeface
         return font
+    }
+
+    /** False kalau filenya hilang atau rusak. */
+    fun loadFont(font: FontFile, folder: File): Boolean = load(font.id, File(folder, font.path))
+
+    private fun load(id: String, file: File): Boolean {
+        val typeface = try { if (file.exists()) Typeface.Builder(file).build() else null } catch (e: Exception) { null }
+        if (typeface != null) typefaces[id] = typeface
+        return typeface != null
     }
 
     private fun displayName(resolver: ContentResolver, uri: Uri): String = try {
