@@ -97,7 +97,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
         Transport(s, s.proxies.values.firstOrNull())
         val panel = s.panel
         val compact = s.selected != null && panel != null && panel != Panel.LAYERS && panel != Panel.IMPORT && panel != Panel.SHAPES
-        TimelineView(s, app.renderer, compact, Modifier.height(if (compact) 92.dp else if (panel != null) 150.dp else 236.dp))
+        TimelineView(s, app.renderer, compact, Modifier.height(if (compact) (if (s.comp.isMain(s.selected!!.id)) 94.dp else 82.dp + SLIM) else if (panel != null) 188.dp else 244.dp))
         if (panel != null) PanelHost(app, s, panel) else Box(Modifier.fillMaxWidth().background(Citra.Raised).height(72.dp), Alignment.CenterStart) { Tools(s) }
     }
 }
@@ -155,8 +155,11 @@ private fun TopBar(app: AppModel, s: EditorState) = Row(Modifier.fillMaxWidth().
 private fun Transport(s: EditorState, proxy: Float?) = Box(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp)) {
     val fps = s.project.fps
     Column(Modifier.align(Alignment.CenterStart)) {
-        Text(timecode(s.now, fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Bright)
-        Text(if (proxy == null) timecode(s.duration, fps) else "Proxy ${(proxy * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(timecode(s.now, fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Bright)
+            Text(" / ${timecode(s.duration, fps)}", style = MaterialTheme.typography.labelMedium, color = Citra.Dim)
+        }
+        if (proxy != null) Text("Preparing video ${(proxy * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
     }
     Box(
         Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(if (s.duration > 0) Citra.Bright else Citra.Control)

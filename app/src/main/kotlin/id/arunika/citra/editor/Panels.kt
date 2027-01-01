@@ -170,12 +170,12 @@ private fun PropRow(
 private fun TransformPanel(s: EditorState, l: Layer) {
     if (l.type != LayerType.ADJUSTMENT) {
         ChoiceRow {
-            Choice("Center", false, enabled = s.canEdit(PropGroup.POSITION)) { val t = s.keyTime(PropGroup.POSITION); s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
+            Act("Center", enabled = s.canEdit(PropGroup.POSITION)) { val t = s.keyTime(PropGroup.POSITION); s.editSelected { it.setValue(Prop.X, t, 0.5f).setValue(Prop.Y, t, 0.5f) } }
             val m = s.project.media(l.mediaId)
             val fits = when { m != null -> s.project.fitted(m) to s.project.fitted(m, fill = true); l.type == LayerType.COMPOSITION -> (1f to 1f) to (1f to 1f); else -> null }
             fun size(v: Pair<Float, Float>) { val t = s.keyTime(PropGroup.SIZE); s.editSelected { it.setValue(Prop.WIDTH, t, v.first).setValue(Prop.HEIGHT, t, v.second).setValue(Prop.SCALE, t, 1f) } }
-            if (fits != null) { Choice("Fit", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Choice("Fill", false, enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
-            Choice("Straighten", false, enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
+            if (fits != null) { Act("Fit", enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Act("Fill", enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
+            Act("Straighten", enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
         }
         PropRow(s, l, "Scale", Prop.SCALE, 5f..300f, "%", group = PropGroup.SIZE, typeRange = 0f..1000f)
         PropRow(s, l, "Position X", Prop.X, 0f..100f, "%", group = PropGroup.POSITION, typeRange = -400f..500f)
@@ -198,12 +198,12 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
     val local = s.local
     val at = l.keyAt(group, local, s.project.fps).takeIf { s.playheadOnSelected }
     val on = at != null
-    ChoiceRow { for (g in groups) Choice(groupName(g), g == group, icon = if (l.isAnimated(g)) Icons.KeyframeOn else null) { s.keyGroup = g } }
+    ChoiceRow { for (g in groups) PageTab(groupName(g), g == group, icon = if (l.isAnimated(g)) Icons.KeyframeOn else null) { s.keyGroup = g } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val before = times.lastOrNull { it < local }
         val after = times.firstOrNull { it > local }
         IconAction(Icons.Prev, "Previous keyframe", enabled = before != null) { s.seek(start + before!!) }
-        Choice(if (on) "Remove keyframe" else "Add keyframe", false, Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked && s.playheadOnSelected) {
+        Act(if (on) "Remove keyframe" else "Add keyframe", Modifier.weight(1f), if (on) Icons.KeyframeOn else Icons.Keyframe, enabled = !l.locked && s.playheadOnSelected) {
             s.editSelected { if (at != null) it.removeKey(group, at) else it.addKey(group, local) }
         }
         IconAction(Icons.Next, "Next keyframe", enabled = after != null) { s.seek(start + after!!) }
@@ -301,7 +301,7 @@ private fun TextPanel(app: AppModel, s: EditorState, l: Layer) {
     ChoiceRow(Modifier.padding(top = 4.dp)) {
         for (f in BUILT_IN_FONTS) FontChoice(app, f.id, f.label, t.font == f.id) { edit { it.copy(font = f.id) } }
         for (f in s.project.fonts) FontChoice(app, f.id, f.name, t.font == f.id) { edit { it.copy(font = f.id) } }
-        Choice("Add font", false, icon = Icons.Plus) { picker.launch(arrayOf("*/*")) }
+        Act("Add font", icon = Icons.Plus) { picker.launch(arrayOf("*/*")) }
     }
     ChoiceRow(Modifier.padding(top = 4.dp)) {
         Choice("Bold", t.bold, enabled = t.font != HEAVIEST_FONT, look = SpanStyle(fontWeight = FontWeight.Black)) { edit { it.copy(bold = !it.bold) } }
@@ -351,15 +351,15 @@ private fun ShapePanel(s: EditorState, l: Layer) {
 private fun ColorPanel(s: EditorState, l: Layer) {
     var perColor by remember { mutableStateOf(false) }
     ChoiceRow {
-        Choice("Basic", !perColor) { perColor = false }
-        Choice("HSL", perColor) { perColor = true }
+        PageTab("Basic", !perColor) { perColor = false }
+        PageTab("HSL", perColor) { perColor = true }
         Box(Modifier.size(10.dp))
         // Kalau klip sumber punya keyframe, yang disalin adalah nilai di playhead.
         val value = l.adjustmentAt(s.local)
-        Choice("Copy", false, icon = Icons.Copy) { s.clipboard = value; s.message = "Color copied. Select another clip, then tap Paste." }
-        Choice("Paste", false, icon = Icons.Paste, enabled = s.clipboard != null) { s.clipboard?.let { c -> s.editSelected { it.withAdjustment(c) } } }
-        Choice("Reset", false) { s.editSelected { it.withAdjustment(Adjustment()) } }
-        Choice("Apply to all", false) { s.run { it.applyAdjustmentToAll(s.compId, value, l.id) }; s.message = "Color copied to every video and image clip in this timeline." }
+        Act("Copy", icon = Icons.Copy) { s.clipboard = value; s.message = "Color copied. Select another clip, then tap Paste." }
+        Act("Paste", icon = Icons.Paste, enabled = s.clipboard != null) { s.clipboard?.let { c -> s.editSelected { it.withAdjustment(c) } } }
+        Act("Reset") { s.editSelected { it.withAdjustment(Adjustment()) } }
+        Act("Apply to all") { s.run { it.applyAdjustmentToAll(s.compId, value, l.id) }; s.message = "Color copied to every video and image clip in this timeline." }
     }
     if (perColor) BandRows(s, l) else {
         PropRow(s, l, "Brightness", Prop.BRIGHTNESS, -100f..100f, factor = 1f)
@@ -457,7 +457,7 @@ private fun LayersPanel(s: EditorState) {
     fun row(l: Layer, index: Int?) = Row(
         Modifier.fillMaxWidth().clickable { s.select(l.id) }.background(if (l.id in s.selection) Citra.Control else Citra.Raised).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(5.dp).height(26.dp).background(Citra.of(l.type), RoundedCornerShape(2.dp)))
+        Box(Modifier.size(30.dp).background(Citra.of(l.type), RoundedCornerShape(6.dp)), Alignment.Center) { Icon(typeIcon(l.type), null, Modifier.size(20.dp), tint = Citra.OnColor) }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(l.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (index == null) "${typeName(l.type)} on main track" else typeName(l.type), style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
@@ -483,12 +483,12 @@ private fun MarkerPanel(s: EditorState) {
             Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(timecode(m.time, s.project.fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
         }
-        Choice("Rename", false) { naming = true }
+        Act("Rename") { naming = true }
     }
     Gap(4); Swatches(m.color) { c -> s.run { it.putMarker(s.compId, m.copy(color = c!!)) } }; Gap(4)
     ChoiceRow {
-        Choice("Move to playhead", false, enabled = m.time != s.now) { s.run { it.putMarker(s.compId, m.copy(time = s.now)) } }
-        Choice("Delete marker", false, icon = Icons.Trash) { s.run { it.removeMarker(s.compId, m.id) }; s.panel = null }
+        Act("Move to playhead", enabled = m.time != s.now) { s.run { it.putMarker(s.compId, m.copy(time = s.now)) } }
+        Act("Delete marker", icon = Icons.Trash) { s.run { it.removeMarker(s.compId, m.id) }; s.panel = null }
     }
     if (naming) AskDialog("Marker name", m.name, "Save", onDismiss = { naming = false }) { v -> s.run { it.putMarker(s.compId, m.copy(name = v.trim())) }; naming = false }
 }
@@ -503,7 +503,7 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
         s.add(s.project.withMedia(m).layerFrom(m, s.now), main && m.type != MediaType.AUDIO, m)
     }
     val pick = mediaPicker(app, s, ::add)
-    ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) Choice(name, tab == i) { tab = i } }
+    ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) PageTab(name, tab == i) { tab = i } }
     if (tab < 2) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text("Add to", Modifier.padding(end = 4.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Dim)
         Choice("Main track", main) { main = true }; Choice("Layer", !main) { main = false }
@@ -512,13 +512,13 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
         0, 1 -> {
             val type = if (tab == 0) MediaType.VIDEO else MediaType.IMAGE
             ChoiceRow {
-                IconCard(Icons.Plus, "From phone", "") { pick(type) }
+                IconCard(Icons.Plus, "From phone", "", Citra.Sun) { pick(type) }
                 for (m in s.project.media.filter { it.type == type }) MediaCard(app, m) { add(m) }
             }
         }
         2 -> {
             ChoiceRow {
-                IconCard(Icons.Plus, "From phone", "") { pick(MediaType.AUDIO) }
+                IconCard(Icons.Plus, "From phone", "", Citra.Sun) { pick(MediaType.AUDIO) }
                 for (m in s.project.media.filter { it.type == MediaType.AUDIO }) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { add(m) }
             }
         }
@@ -578,8 +578,8 @@ private fun MediaCard(app: AppModel, m: Media, onClick: () -> Unit) = Column(Mod
 }
 
 @Composable
-private fun IconCard(icon: ImageVector, name: String, detail: String, onClick: () -> Unit) = Column(Modifier.width(92.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick)) {
-    Box(Modifier.fillMaxWidth().height(66.dp).background(Citra.Control, RoundedCornerShape(4.dp)), Alignment.Center) { Icon(icon, null, Modifier.size(28.dp)) }
+private fun IconCard(icon: ImageVector, name: String, detail: String, tint: Color = Citra.Bright, onClick: () -> Unit) = Column(Modifier.width(92.dp).clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = onClick)) {
+    Box(Modifier.fillMaxWidth().height(66.dp).background(Citra.Control, RoundedCornerShape(4.dp)), Alignment.Center) { Icon(icon, null, Modifier.size(28.dp), tint) }
     CardLabel(name, detail)
 }
 
@@ -598,5 +598,5 @@ private fun RelinkPanel(app: AppModel, s: EditorState, l: Layer) {
         s.runEdit { it.relink(lost.id, m) }
         if (s.message == null) s.message = "Replaced with ${m.name}."
     }
-    ChoiceRow { IconCard(Icons.Plus, "From phone", "") { pick(lost.type) } }
+    ChoiceRow { IconCard(Icons.Plus, "From phone", "", Citra.Sun) { pick(lost.type) } }
 }

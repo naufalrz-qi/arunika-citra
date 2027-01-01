@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -184,7 +185,7 @@ private fun Section(title: String, content: @Composable () -> Unit) = Column {
 
 @Composable
 internal fun Wide(label: String, enabled: Boolean = true, onClick: () -> Unit) =
-    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(top = 10.dp).height(46.dp), enabled, shape = RoundedCornerShape(8.dp)) { Text(label, style = MaterialTheme.typography.labelLarge) }
+    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(top = 10.dp).height(46.dp), enabled, RoundedCornerShape(8.dp), ButtonDefaults.outlinedButtonColors(contentColor = Citra.Bright)) { Text(label, style = MaterialTheme.typography.labelLarge) }
 
 internal fun shareText(context: Context, text: String) =
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share report"))

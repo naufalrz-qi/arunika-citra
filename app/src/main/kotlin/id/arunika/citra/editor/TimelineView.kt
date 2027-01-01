@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,13 +88,18 @@ import id.arunika.citra.ui.clock
 import id.arunika.citra.ui.shortSeconds
 import kotlin.math.roundToInt
 
-private val RULER = 26.dp
+private val RULER = 28.dp
+/** Angka waktu ada di atas garis ini, dan playhead mulai di bawahnya, jadi angkanya tidak tertutup. */
+private val HEAD = 16.dp
 private val MAIN = 52.dp
 private val ROW = 32.dp
 private val HANDLE = 22.dp
+/** Track utama sebagai petunjuk saat satu layer sedang diedit. */
+val SLIM = 28.dp
 private const val ON_MAIN = -1
 /** Blok yang diangkat sedikit lebih tinggi. */
 private const val LIFTED = 1.08f
+private val MISSING = Color(0xFF6B4040)
 private val RULER_STEPS = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0)
 
 /** Mengubah waktu menjadi posisi. Playhead selalu di tengah, dan timeline yang bergeser di bawahnya. */
@@ -135,7 +142,7 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
     val shown = if (compact) s.selected else null
 
     Box(
-        modifier.fillMaxWidth().background(Citra.Base).clipToBounds().onSizeChanged { scale.width = it.width.toFloat() }
+        modifier.fillMaxWidth().background(Citra.Surround).clipToBounds().onSizeChanged { scale.width = it.width.toFloat() }
             .pointerInput(s) {
                 // Cubit diperiksa lebih dulu dari klip di dalamnya, supaya dua jari selalu berarti zoom.
                 awaitEachGesture {
@@ -161,10 +168,12 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
             Ruler(s, scale)
             if (shown != null) {
                 Row(Modifier.padding(top = 6.dp)) { TrackRow(if (c.isMain(shown.id)) MAIN else ROW + 8.dp) { LayerBlock(s, scale, renderer, shown, c.isMain(shown.id), alone = true); Handles(s, scale, shown, c.isMain(shown.id)) } }
+                // Klip di track utama ikut terlihat, supaya jelas layer ini ada di atas bagian video yang mana.
+                if (!c.isMain(shown.id) && c.mainTrack.isNotEmpty()) TrackRow(SLIM) { for (l in c.mainTrack) key(l.id) { Ghost(s, scale, renderer, l) } }
             } else Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
                 for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.zIndex(if (scale.carried?.id == l.id) 1f else 0f)) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
-                TrackRow(MAIN) {
+                TrackRow(MAIN, Modifier.background(Citra.Base)) {
                     for (l in c.mainTrack) key(l.id) { LayerBlock(s, scale, renderer, l, true) }
                     for ((i, l) in c.mainTrack.withIndex()) c.mainTrack.getOrNull(i + 1)?.let { key(l.id) { TransitionButton(s, scale, l, it, c.endOf(l.id, fps)) } }
                     for (l in c.mainTrack) key(l.id) { Handles(s, scale, l, true) }
@@ -177,10 +186,22 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
         }
         KeepMainVisible(s, scroll)
         s.snapLine?.let { t -> Box(Modifier.offset { IntOffset(scale.x(t).roundToInt(), 0) }.width(1.dp).fillMaxHeight().background(Citra.Bright)) }
-        Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight().background(Citra.Sun))
-        Canvas(Modifier.align(Alignment.TopCenter).size(12.dp, 9.dp)) {
+        // Tepi gelapnya membuat garis tetap terlihat di atas klip yang warnanya terang.
+        Box(Modifier.align(Alignment.TopCenter).padding(top = HEAD).width(4.dp).fillMaxHeight().background(Citra.Surround.copy(alpha = 0.55f)).padding(horizontal = 1.dp).background(Citra.Sun))
+        Canvas(Modifier.align(Alignment.TopCenter).offset(y = HEAD - 1.dp).size(13.dp, 11.dp)) {
             drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height * 0.45f); lineTo(size.width / 2, size.height); lineTo(0f, size.height * 0.45f); close() }, Citra.Sun)
         }
+    }
+}
+
+/** Klip yang hanya dilihat, tidak bisa disentuh. */
+@Composable
+private fun Ghost(s: EditorState, scale: Scale, renderer: Renderer, l: Layer) {
+    val fps = s.project.fps
+    val start = s.comp.startOf(l.id, fps)
+    val media = s.project.media(l.mediaId)
+    Box(Modifier.span(scale, start, l.duration(fps)).padding(end = 1.dp).clip(RoundedCornerShape(4.dp)).alpha(0.7f).background(if (media?.missing == true) MISSING else Citra.of(l.type))) {
+        BlockArt(s, scale, renderer, l, media, start, l.duration(fps), waves = false)
     }
 }
 
@@ -202,7 +223,7 @@ private fun Ruler(s: EditorState, scale: Scale) {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall
     Box(
-        Modifier.fillMaxWidth().height(RULER).pointerInput(s) { detectTapGestures { s.seekFrame(s.playhead + scale.time(it.x - scale.width / 2)) } },
+        Modifier.fillMaxWidth().height(RULER).background(Citra.Base).pointerInput(s) { detectTapGestures { s.seekFrame(s.playhead + scale.time(it.x - scale.width / 2)) } },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val step = RULER_STEPS.first { it * scale.perSecond > 58.dp.toPx() || it == RULER_STEPS.last() }
@@ -211,9 +232,9 @@ private fun Ruler(s: EditorState, scale: Scale) {
             for (i in from..to) {
                 val t = seconds(i * step)
                 val x = scale.x(t)
-                drawLine(Citra.Control, Offset(x, size.height - 5.dp.toPx()), Offset(x, size.height), 1.dp.toPx())
+                drawLine(Citra.Dim, Offset(x, size.height - 6.dp.toPx()), Offset(x, size.height), 1.dp.toPx())
                 val label = if (step >= 1) clock(t) else shortSeconds(t)
-                drawText(measurer.measure(label, style), Citra.Dim, Offset(x + 4.dp.toPx(), 5.dp.toPx()))
+                measurer.measure(label, style).let { drawText(it, Citra.Dim, Offset(x - it.size.width / 2, 1.dp.toPx())) }
             }
         }
         for (m in s.comp.markers) key(m.id) {
@@ -238,7 +259,7 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
     val media = s.project.media(l.mediaId)
     val haptic = LocalHapticFeedback.current
     var lifted by remember { mutableStateOf(false) }
-    val color = if (media?.missing == true) Color(0xFF6B4040) else Citra.of(l.type)
+    val color = if (media?.missing == true) MISSING else Citra.of(l.type)
     val onColor = if (media?.missing == true) Citra.Alert else Citra.OnColor
 
     Box(
@@ -299,17 +320,21 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
             },
     ) {
         BlockArt(s, scale, renderer, l, media, start, length)
-        // Nama tetap terlihat di tepi kiri layar selama klipnya digulir.
-        Row(Modifier.offset { IntOffset((-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Nama tetap terlihat di tepi kiri layar selama klipnya digulir. Saat keyframe diedit, tempatnya dipakai tanda keyframe.
+        if (!picked || s.panel != Panel.KEYFRAME) Row(Modifier.offset { IntOffset((-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             if (l.locked) Icon(Icons.Lock, "Locked", Modifier.size(15.dp).padding(end = 3.dp), tint = onColor)
             if (l.hidden) Icon(Icons.EyeOff, "Hidden", Modifier.size(16.dp).padding(end = 3.dp), tint = onColor)
             val label = l.name + (if (l.speedPercent != 100) "  ${l.speedPercent / 100f}x" else "")
-            if (l.type == LayerType.VIDEO || l.type == LayerType.IMAGE || l.type == LayerType.AUDIO) {
-                if (scale.px(length) > 60 * scale.density) Text(
-                    label, Modifier.align(Alignment.Bottom).padding(bottom = 3.dp).background(color, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
-                    style = MaterialTheme.typography.labelSmall, color = onColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            } else Text(label, style = MaterialTheme.typography.labelMedium, color = onColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Jenisnya dikenali dari ikon juga, bukan dari warna saja. Di blok yang sempit hanya ikonnya yang muat.
+            val wide = scale.px(length) > 60 * scale.density
+            val art = l.type == LayerType.VIDEO || l.type == LayerType.IMAGE || l.type == LayerType.AUDIO
+            Row(
+                if (art) Modifier.align(Alignment.Bottom).padding(bottom = 3.dp).background(color, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp) else Modifier,
+                Arrangement.spacedBy(if (art) 4.dp else 6.dp), Alignment.CenterVertically,
+            ) {
+                Icon(typeIcon(l.type), null, Modifier.size(if (art) 14.dp else 18.dp), tint = onColor)
+                if (wide || !art) Text(label, style = if (art) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = onColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         s.proxies[l.mediaId]?.takeIf { it < 1f }?.let { Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(Citra.Sun)) }
         if (picked) Box(Modifier.fillMaxSize().border(2.dp, Citra.Bright, RoundedCornerShape(4.dp)))
@@ -438,8 +463,8 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
 
 /** Isi blok: cuplikan gambar untuk klip, gelombang untuk suara. */
 @Composable
-private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long) {
-    val peaks = renderer.assets.waves[media?.uri]?.takeIf { media?.missing == false }
+private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long, waves: Boolean = true) {
+    val peaks = renderer.assets.waves[media?.uri]?.takeIf { waves && media?.missing == false }
     if (l.type == LayerType.AUDIO && peaks != null) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, peaks, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
     if ((l.type != LayerType.VIDEO && l.type != LayerType.IMAGE) || media == null || media.missing) return
     Canvas(Modifier.fillMaxSize()) {
@@ -468,6 +493,17 @@ private fun DrawScope.waveform(scale: Scale, l: Layer, peaks: ByteArray, start: 
         val h = (height * 0.9f * v * l.gainAt(local, fps).coerceAtMost(1.1f)).coerceAtLeast(1f)
         drawRect(color, Offset(x, (height - h) / 2), Size(1.6.dp.toPx(), h))
     }
+}
+
+fun typeIcon(t: LayerType): ImageVector = when (t) {
+    LayerType.VIDEO -> Icons.Video
+    LayerType.IMAGE -> Icons.Image
+    LayerType.AUDIO -> Icons.Music
+    LayerType.TEXT -> Icons.Text
+    LayerType.SHAPE -> Icons.Shape
+    LayerType.LINE -> Icons.Line
+    LayerType.ADJUSTMENT -> Icons.Color
+    LayerType.COMPOSITION -> Icons.Group
 }
 
 fun typeName(t: LayerType): String = when (t) {

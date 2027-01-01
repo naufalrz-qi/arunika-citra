@@ -15,13 +15,14 @@ import id.arunika.citra.core.LayerType
 
 /**
  * Abu-abu di sekitar gambar sengaja netral, tanpa rona, supaya mata tidak salah menilai warna video.
- * Warna hanya dipakai untuk memberi tahu jenis layer, diambil dari langit saat fajar.
+ * Tempat bekerja (preview dan timeline) gelap, tempat tombol terang, jadi batasnya terlihat tanpa harus dibaca.
+ * Warna hanya dipakai untuk memberi tahu jenis layer, dan jaraknya dibuat sejauh mungkin supaya tidak tertukar.
  */
 object Citra {
-    val Surround = Color(0xFF1C1C1C)
-    val Base = Color(0xFF282828)
-    val Raised = Color(0xFF353535)
-    val Control = Color(0xFF474747)
+    val Surround = Color(0xFF121212)
+    val Base = Color(0xFF242424)
+    val Raised = Color(0xFF383838)
+    val Control = Color(0xFF585858)
     val Bright = Color(0xFFF0F0EE)
     val Dim = Color(0xFFB4B4B2)
     val Sun = Color(0xFFF7D070)
@@ -29,13 +30,13 @@ object Citra {
     val Alert = Color(0xFFFF8A80)
 
     fun of(type: LayerType): Color = when (type) {
-        LayerType.VIDEO -> Color(0xFF8FB4E3)
-        LayerType.IMAGE -> Color(0xFF7CC4C4)
-        LayerType.AUDIO -> Color(0xFF93C48B)
-        LayerType.TEXT -> Color(0xFFF2AE72)
-        LayerType.SHAPE, LayerType.LINE -> Color(0xFFEB9393)
-        LayerType.ADJUSTMENT -> Color(0xFFB9A3E8)
-        LayerType.COMPOSITION -> Color(0xFF8B96E0)
+        LayerType.VIDEO -> Color(0xFF74AEF5)
+        LayerType.IMAGE -> Color(0xFF4CCBC4)
+        LayerType.AUDIO -> Color(0xFF7CC96F)
+        LayerType.TEXT -> Color(0xFFF79C52)
+        LayerType.SHAPE, LayerType.LINE -> Color(0xFFF284B6)
+        LayerType.ADJUSTMENT -> Color(0xFFB893FA)
+        LayerType.COMPOSITION -> Color(0xFFC6CF72)
     }
 }
 

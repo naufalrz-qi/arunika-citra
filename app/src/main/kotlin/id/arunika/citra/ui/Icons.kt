@@ -53,6 +53,8 @@ object Icons {
     val Flag = icon("M6,21 V4 M6,4 H18 L15,8.5 L18,13 H6")
     val Eye = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M12,9.5 a2.5,2.5 0 1,0 0.01,0z")
     val EyeOff = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M5,20 L19,4")
+    val Video = icon("M3.5,6.5 H15 V17.5 H3.5z M15,11 L20.5,7.5 V16.5 L15,13")
+    val Image = icon("M4,5 H20 V19 H4z M4,16.5 L9,11.5 L13,15.5 L15.5,13 L20,17.5 M15.5,7.8 a1,1 0 1,0 0.01,0z")
     val Lock = icon("M6,11 H18 V20 H6z M8.5,11 V8 a3.5,3.5 0 0,1 7,0 V11")
     val Unlock = icon("M6,11 H18 V20 H6z M8.5,11 V8 a3.5,3.5 0 0,1 6.8,-1.2")
     val Up = icon("M12,19 V5 M6,11 L12,5 L18,11")

@@ -40,7 +40,7 @@ class FlowTest : Shots() {
         // Di komputer tidak ada GPU, jadi proxy-nya pasti gagal. Preview tetap memakai file asli.
         until("proxy yang gagal dilewati") { "can't make a proxy" in EventLog.read(ui.activity) && s.proxies.isEmpty() }
         s.proxies[m.id] = 0.4f; ui.waitForIdle()
-        ui.onNodeWithText("Proxy 40%").assertExists(); s.proxies.clear(); ui.waitForIdle()
+        ui.onNodeWithText("Preparing video 40%").assertExists(); s.proxies.clear(); ui.waitForIdle()
         assertEquals(1, s.comp.mainTrack.size)
         s.seek(4 * SECOND); tap("Split at playhead")
         assertEquals(listOf(4.0, 21.0), s.comp.mainTrack.map(::len))

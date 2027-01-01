@@ -1,5 +1,6 @@
 package id.arunika.citra.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,12 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,7 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -107,12 +119,22 @@ fun Tool(icon: ImageVector, label: String, tint: Color = Citra.Bright, onClick: 
     }
 }
 
+/** Ujung baris memudar selama masih ada isi yang bisa digeser ke sana. */
+private fun Modifier.sideways(scroll: ScrollState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val w = 36.dp.toPx()
+    fun fade(x: Float, colors: List<Color>) = drawRect(Brush.horizontalGradient(colors, x, x + w), Offset(x, 0f), Size(w, size.height), blendMode = BlendMode.DstIn)
+    if (scroll.canScrollForward) fade(size.width - w, listOf(Color.Black, Color.Transparent))
+    if (scroll.canScrollBackward) fade(0f, listOf(Color.Transparent, Color.Black))
+}.horizontalScroll(scroll)
+
 @Composable
 fun ToolRow(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+    Modifier.fillMaxWidth().sideways(rememberScrollState()).padding(horizontal = 6.dp),
     verticalAlignment = Alignment.CenterVertically, content = content,
 )
 
+/** Satu dari beberapa pilihan, atau sakelar. Yang aktif terisi putih. Untuk pindah halaman pakai [PageTab], untuk tindakan pakai [Act]. */
 @Composable
 fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, look: SpanStyle = SpanStyle(), onClick: () -> Unit) {
     val content = if (selected) Citra.OnColor else if (enabled) Citra.Bright else Citra.Dim.copy(alpha = 0.5f)
@@ -128,9 +150,39 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, icon
     }
 }
 
+/** Tindakan yang langsung jalan saat diketuk: garis tepi tanpa isi, jadi tidak terlihat seperti pilihan yang belum aktif. */
+@Composable
+fun Act(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val content = if (enabled) Citra.Bright else Citra.Dim.copy(alpha = 0.5f)
+    Row(
+        modifier.clip(RoundedCornerShape(19.dp)).border(1.dp, if (enabled) Citra.Dim else Citra.Control, RoundedCornerShape(19.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 38.dp).padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = content)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Halaman di dalam panel: tulisan dengan garis bawah, tanpa kotak. */
+@Composable
+fun PageTab(label: String, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
+    val content = if (selected) Citra.Bright else Citra.Dim
+    Row(
+        Modifier.clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }
+            .drawBehind { if (selected) 3.dp.toPx().let { h -> drawRoundRect(Citra.Sun, Offset(8.dp.toPx(), size.height - h), Size(size.width - 16.dp.toPx(), h), CornerRadius(h / 2)) } }
+            .defaultMinSize(minHeight = 38.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = content)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
+    }
+}
+
 @Composable
 fun ChoiceRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
-    modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+    modifier.fillMaxWidth().sideways(rememberScrollState()).padding(horizontal = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = content,
 )
 
@@ -138,6 +190,7 @@ fun ChoiceRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
  * Satu angka yang bisa digeser atau diketik. [onDone] dipanggil saat jari lepas,
  * supaya satu geseran menjadi satu langkah undo.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NumberRow(
     label: String,
@@ -158,11 +211,20 @@ fun NumberRow(
     DisposableEffect(Unit) { onDispose { if (held) done() } }
     fun format(v: Float) = String.format(Locale.US, "%.${decimals}f", v)
     val shown = format(value).let { if (it.trimStart('-').all { c -> c in "0." }) it.trimStart('-') else it }
+    val slider = remember(range) { SliderState(value.coerceIn(range), trackRange = range) }
+    slider.value = value.coerceIn(range)
     Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(84.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Bright, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Slider(
-            value.coerceIn(range), { held = true; onChange(it) }, Modifier.weight(1f).semantics { contentDescription = label }, enabled, range, onValueChangeFinished = { held = false; onDone() },
-            colors = SliderDefaults.colors(thumbColor = Citra.Bright, activeTrackColor = Citra.Bright, inactiveTrackColor = Citra.Control),
+            slider, { held = true; onChange(it) }, Modifier.weight(1f).semantics { contentDescription = label }, enabled, onValueChangeFinished = { held = false; onDone() },
+            thumb = { Box(Modifier.size(20.dp).background(if (enabled) Citra.Bright else Citra.Dim, CircleShape)) },
+            track = { state ->
+                val colors = SliderDefaults.colors(activeTrackColor = Citra.Sun, inactiveTrackColor = Citra.Control)
+                // Rentang yang punya nilai minus diisi dari nol di tengah, jadi terlihat ke arah mana nilainya bergeser.
+                val zero = Modifier.drawBehind { val w = 2.dp.toPx(); val h = 15.dp.toPx(); drawRect(Citra.Dim, Offset((size.width - w) / 2, (size.height - h) / 2), Size(w, h)) }
+                if (range.start < 0) SliderDefaults.CenteredTrack(state, zero.height(5.dp), enabled, colors, drawStopIndicator = null, thumbTrackGapSize = 0.dp)
+                else SliderDefaults.Track(state, Modifier.height(5.dp), enabled, colors, drawStopIndicator = null, thumbTrackGapSize = 0.dp)
+            },
         )
         Text(
             "$shown$unit",
