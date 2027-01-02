@@ -115,7 +115,7 @@ class RowTest {
             near(d.x * 0.5f, c.slide); near(d.y * -0.5f, e.rise); assertTrue(c.mirror && e.mirror && (abs(c.sweepX) > 0.5f) == (d.x != 0) && (abs(c.sweepY) > 0.5f) == (d.y != 0))
             assertEquals(Reveal(d.x, d.y, 0.25f, 0.1f, hide = false), two(Transition("a", "b", TransitionType.WIPE, S, direction = d)).at(4.5)[1].reveal)
         }
-        assertEquals(Reveal(0, 0, 0.25f, 0.1f, hide = false), two(Transition("a", "b", TransitionType.CIRCLE, S)).at(4.5)[1].reveal)
+        assertEquals(Reveal(0, 0, 0.25f, 0.1f, hide = false, RevealShape.CIRCLE), two(Transition("a", "b", TransitionType.CIRCLE, S)).at(4.5)[1].reveal)
         val (a, b) = two(Transition("a", "b", TransitionType.SPIN, S, 0.5f, 0.5f)).at(5.0); near(90f, a.turn); near(-90f, b.turn); assertTrue(a.sweepTurn > 20f)
         near(-1f, two(Transition("a", "b", TransitionType.FADE_WHITE, S)).at(5.0).single().black); near(1f, two(Transition("a", "b", TransitionType.FADE_BLACK, S)).at(5.0).single().black)
     }

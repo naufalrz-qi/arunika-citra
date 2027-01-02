@@ -83,7 +83,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
             if (!s.playing) return@withFrameNanos
             s.seek(s.playhead + (now - last) * SECOND / 1_000_000_000)
             last = now
-            if (s.playhead >= s.duration) s.playing = false
+            s.stopAtEnd()
         }
     }
     s.message?.let { LaunchedEffect(it) { delay(4200); s.message = null } }
@@ -143,13 +143,14 @@ private suspend fun follow(s: EditorState, player: Player) {
     try {
         while (s.playing) withFrameNanos {
             if (!s.playing) return@withFrameNanos
+            // Dipindah pengguna, atau cuplikan lain mulai diputar.
             if (s.playhead != at) { if (start()) at = s.playhead; return@withFrameNanos }
             val now = player.position()
             // Pemutarnya berhenti sendiri kalau GPU gagal.
             if (now == null) { s.playing = false; return@withFrameNanos }
             s.seek(now)
             at = s.playhead
-            if (at >= s.duration) s.playing = false
+            s.stopAtEnd()
         }
     } finally {
         val shown = player.pause()
@@ -239,13 +240,17 @@ private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra
             } else if (s.project.fitsMain(l)) Tool(Icons.Down, "To main track") { s.run { it.toMain(s.compId, l.id, l.start) } }
             if (l.hasSpeed) Tool(Icons.Speed, "Speed") { open(Panel.SPEED) }
             if (s.comp.next(l.id, s.project.fps) != null) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
+            if (l.supports(Panel.MOTION)) Tool(Icons.Motion, "Animation") { open(Panel.MOTION) }
             if (l.supports(Panel.SCENES)) Tool(Icons.Scenes, "Scenes") { open(Panel.SCENES) }
             if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
             if (l.type == LayerType.VIDEO && s.project.hasSound(l)) Tool(Icons.Music, "Detach audio") { s.playing = false; s.detachAudio() }
             if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }
+            if (l.supports(Panel.TILT)) Tool(Icons.Tilt, "3D") { open(Panel.TILT) }
             Tool(Icons.Keyframe, "Keyframe") { open(Panel.KEYFRAME) }
             if (l.supports(Panel.COLOR)) Tool(Icons.Color, "Color") { open(Panel.COLOR) }
+            if (l.supports(Panel.FILTER)) Tool(Icons.Filter, "Filters") { open(Panel.FILTER) }
             if (l.supports(Panel.EFFECTS)) Tool(Icons.Effects, "Effects") { open(Panel.EFFECTS) }
+            if (l.supports(Panel.HD)) Tool(Icons.Hd, "Auto HD") { open(Panel.HD) }
             if (l.supports(Panel.MASK)) Tool(Icons.Mask, "Mask") { open(Panel.MASK) }
             if (l.supports(Panel.CHROMA)) Tool(Icons.Chroma, "Chroma key") { open(Panel.CHROMA) }
             Tool(Icons.Group, "Group") { s.group() }

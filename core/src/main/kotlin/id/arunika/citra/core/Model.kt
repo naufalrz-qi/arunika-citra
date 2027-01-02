@@ -187,6 +187,15 @@ data class Layer(
     val lyricMarks: Boolean = false,
     /** Teks ini dibuat dari lirik klip suara dengan id ini. */
     val captionOf: String? = null,
+    /** Miring 3D dalam derajat: [tiltX] memiringkan atas dan bawah, [tiltY] memiringkan kiri dan kanan. */
+    val tiltX: Float = 0f,
+    val tiltY: Float = 0f,
+    /** Geseran x dan y setiap sudut, dalam bagian dari ukuran layernya: kiri atas, kanan atas, kiri bawah, kanan bawah. Kosong berarti tidak digeser. */
+    val corners: List<Float> = emptyList(),
+    /** Cara klip ini muncul dan menghilang. */
+    val animIn: Motion? = null,
+    val animOut: Motion? = null,
+    val smooth: Smooth = Smooth.OFF,
 ) {
     val rowId: String get() = row.ifEmpty { id }
 
@@ -199,6 +208,10 @@ data class Layer(
     val canBlend: Boolean get() = isVisual && type != LayerType.ADJUSTMENT
     val hasSpeed: Boolean get() = type == LayerType.VIDEO || type == LayerType.AUDIO || type == LayerType.COMPOSITION
 }
+
+/** Cara mengisi gambar di antara dua frame video: dicampur, atau dihitung dari arah gerak isinya. */
+@Serializable
+enum class Smooth { @SerialName("off") OFF, @SerialName("blend") BLEND, @SerialName("flow") FLOW }
 
 /** Jumlah beserta bendanya, misalnya "1 clip" dan "2 clips". */
 fun count(n: Int, what: String): String = if (n == 1) "1 $what" else "$n ${what}s"
@@ -213,8 +226,11 @@ data class Adjustment(
     val hue: Float = 0f,
     /** HSL per kelompok warna. Berlaku sepanjang layer dan tidak ikut keyframe. */
     val bands: Map<ColorBand, BandShift> = emptyMap(),
+    /** Filter dipasang setelah semua pengaturan di atas, sekuat [filterAmount] dari 0 sampai 1. Tidak ikut keyframe. */
+    val filter: Filter? = null,
+    val filterAmount: Float = 1f,
 ) {
-    val isNeutral: Boolean get() = this == Adjustment()
+    val isNeutral: Boolean get() = this == Adjustment(filterAmount = filterAmount)
     val shiftsColor: Boolean get() = hue != 0f || bands.isNotEmpty()
 
     /** Kelompok yang kembali ke nol dibuang, supaya adjustment-nya kembali netral. */
@@ -258,6 +274,14 @@ data class TextStyle(
     val bold: Boolean = false,
     val italic: Boolean = false,
     val underline: Boolean = false,
+    /** Jarak tambahan antar huruf, dalam bagian dari tinggi huruf. */
+    val spacing: Float = 0f,
+    /** Lebar bayangan yang memudar, 0 sampai 1. Yang [shadowShift]-nya 0 terlihat sebagai cahaya di sekeliling huruf. */
+    val shadow: Float = 0f,
+    val shadowShift: Float = 0.3f,
+    val shadowColor: Argb = 0xFF000000,
+    /** Kotak di belakang setiap baris. */
+    val background: Argb? = null,
 )
 
 @Serializable
@@ -276,6 +300,12 @@ data class ShapeStyle(
 enum class EffectType {
     @SerialName("shake") SHAKE, @SerialName("chromatic") CHROMATIC, @SerialName("glitch") GLITCH, @SerialName("film") FILM, @SerialName("vhs") VHS,
     @SerialName("zoomBlur") ZOOM_BLUR, @SerialName("pixelate") PIXELATE, @SerialName("grain") GRAIN, @SerialName("vignette") VIGNETTE,
+    @SerialName("blur") BLUR, @SerialName("glow") GLOW, @SerialName("light") LIGHT, @SerialName("flash") FLASH, @SerialName("pulse") PULSE,
+    @SerialName("wave") WAVE, @SerialName("swirl") SWIRL, @SerialName("fisheye") FISHEYE, @SerialName("mirror") MIRROR, @SerialName("tile") TILE,
+    @SerialName("kaleidoscope") KALEIDOSCOPE, @SerialName("crt") CRT, @SerialName("halftone") HALFTONE, @SerialName("poster") POSTER,
+    @SerialName("sketch") SKETCH, @SerialName("negative") NEGATIVE,
+    /** Auto HD: bintik dibersihkan, lalu garis tepinya dipertajam. */
+    @SerialName("hd") HD,
 }
 
 /** [amount] berkisar 0 sampai 1. [speed] hanya berpengaruh di efek yang bergerak. */
@@ -290,18 +320,25 @@ enum class Direction(val x: Int, val y: Int) {
 
 /**
  * Yang punya [effect] memotong di tengah, dan efeknya memuncak tepat di potongan itu. Yang [moves] menggerakkan kedua klip
- * bersama seperti satu kamera, jadi bisa diberi motion blur. Yang [aims] bisa dipilih arahnya.
+ * bersama seperti satu kamera, jadi bisa diberi motion blur. Yang [aims] bisa dipilih arahnya. Yang punya [reveal] membuka
+ * klip kedua sedikit demi sedikit dengan bentuk itu.
  */
 @Serializable
-enum class TransitionType(val effect: EffectType? = null, val moves: Boolean = false, val aims: Boolean = false) {
+enum class TransitionType(val effect: EffectType? = null, val moves: Boolean = false, val aims: Boolean = false, val reveal: RevealShape? = null) {
     @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE(aims = true),
     @SerialName("zoomIn") ZOOM_IN(moves = true), @SerialName("zoomOut") ZOOM_OUT(moves = true),
     @SerialName("shake") SHAKE(EffectType.SHAKE), @SerialName("chromatic") CHROMATIC(EffectType.CHROMATIC),
     @SerialName("glitch") GLITCH(EffectType.GLITCH), @SerialName("film") FILM(EffectType.FILM),
-    @SerialName("fadeWhite") FADE_WHITE, @SerialName("wipe") WIPE(aims = true), @SerialName("circle") CIRCLE,
+    @SerialName("fadeWhite") FADE_WHITE, @SerialName("wipe") WIPE(aims = true, reveal = RevealShape.LINE), @SerialName("circle") CIRCLE(reveal = RevealShape.CIRCLE),
     @SerialName("whip") WHIP(moves = true, aims = true), @SerialName("spin") SPIN(moves = true),
-    @SerialName("vhs") VHS(EffectType.VHS), @SerialName("pixelate") PIXELATE(EffectType.PIXELATE), @SerialName("zoomBlur") ZOOM_BLUR(EffectType.ZOOM_BLUR);
+    @SerialName("vhs") VHS(EffectType.VHS), @SerialName("pixelate") PIXELATE(EffectType.PIXELATE), @SerialName("zoomBlur") ZOOM_BLUR(EffectType.ZOOM_BLUR),
+    @SerialName("grain") GRAIN(reveal = RevealShape.GRAIN), @SerialName("blocks") BLOCKS(reveal = RevealShape.BLOCKS), @SerialName("diamond") DIAMOND(reveal = RevealShape.DIAMOND),
+    @SerialName("doors") DOORS(aims = true, reveal = RevealShape.DOORS), @SerialName("blinds") BLINDS(aims = true, reveal = RevealShape.BLINDS), @SerialName("clock") CLOCK(reveal = RevealShape.CLOCK),
+    @SerialName("cover") COVER(aims = true), @SerialName("uncover") UNCOVER(aims = true), @SerialName("flip") FLIP(aims = true), @SerialName("cube") CUBE(aims = true),
+    @SerialName("blur") BLUR(EffectType.BLUR), @SerialName("light") LIGHT(EffectType.LIGHT), @SerialName("glow") GLOW(EffectType.GLOW),
+    @SerialName("wave") WAVE(EffectType.WAVE), @SerialName("swirl") SWIRL(EffectType.SWIRL), @SerialName("kaleidoscope") KALEIDOSCOPE(EffectType.KALEIDOSCOPE);
 
+    val is3d: Boolean get() = this == FLIP || this == CUBE
     val zooms: Boolean get() = this == ZOOM_IN || this == ZOOM_OUT
 }
 
@@ -320,7 +357,7 @@ data class Transition(
     val curve: Curve? = null,
     val direction: Direction = Direction.LEFT,
 ) {
-    val flow: Curve get() = curve ?: if (type.moves) Curve.EaseInOut else Curve.Linear
+    val flow: Curve get() = curve ?: if (type.moves || type.is3d) Curve.EaseInOut else Curve.Linear
 }
 
 @Serializable

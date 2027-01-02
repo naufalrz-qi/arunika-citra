@@ -188,9 +188,9 @@ class TimelineTest {
         assertTrue(rejected { p.setTransition(ROOT, "t", TransitionType.SLIDE, S) }.contains("side by side"))
     }
 
-    @Test fun `kecepatan dibatasi 25 sampai 400 persen`() {
+    @Test fun `kecepatan dibatasi 10 sampai 400 persen`() {
         val p = project(listOf(clip("a", 4.0)))
-        assertEquals(listOf(25, 400), listOf(1, 9000).map { p.setSpeed(ROOT, "a", it).root.mainTrack[0].speedPercent })
+        assertEquals(listOf(10, 400), listOf(1, 9000).map { p.setSpeed(ROOT, "a", it).root.mainTrack[0].speedPercent })
     }
 
     @Test fun `trim kiri layer bebas berhenti di detik 0`() {

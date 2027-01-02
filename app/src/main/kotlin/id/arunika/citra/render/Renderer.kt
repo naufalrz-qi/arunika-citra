@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface
+import android.icu.text.BreakIterator
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -13,12 +14,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,6 +48,7 @@ import id.arunika.citra.core.Adjustment
 import id.arunika.citra.core.ChromaKey
 import id.arunika.citra.core.ColorShifter
 import id.arunika.citra.core.DrawItem
+import id.arunika.citra.core.Filter
 import id.arunika.citra.core.Layer
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.Mask
@@ -52,6 +56,14 @@ import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
+import id.arunika.citra.core.Letters
+import id.arunika.citra.core.MotionType
+import id.arunika.citra.core.Reveal
+import id.arunika.citra.core.RevealShape
+import id.arunika.citra.core.depthOf
+import id.arunika.citra.core.inverse
+import id.arunika.citra.core.through
+import id.arunika.citra.core.warp
 import id.arunika.citra.core.ShapeKind
 import id.arunika.citra.core.ShapeStyle
 import id.arunika.citra.core.TextAlign
@@ -68,24 +80,53 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Kotak sebuah layer di kanvas, dalam piksel. */
-data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rotation: Float) {
-    fun contains(p: Offset, slop: Float = 0f): Boolean {
+data class Box(
+    val cx: Float, val cy: Float, val w: Float, val h: Float, val rotation: Float,
+    val tiltX: Float = 0f, val tiltY: Float = 0f, val corners: List<Float> = emptyList(), val hinge: Boolean = false,
+) {
+    /** Lihat [warp]. [depth] adalah jarak kamera di kanvasnya. */
+    fun warp(depth: Float): FloatArray? = warp(w, h, tiltX, tiltY, corners, depth, hinge)
+
+    fun contains(p: Offset, canvas: Size, slop: Float = 0f): Boolean {
+        val at = inside(p, canvas) ?: return false
+        return abs(at.x) <= w / 2 + slop && abs(at.y) <= h / 2 + slop
+    }
+
+    /** Titik [p] di kanvas menjadi jarak dari tengah layer, sebelum diputar dan dimiringkan. Dengan [bent] false, geseran sudutnya tidak dihitung. */
+    fun inside(p: Offset, canvas: Size, bent: Boolean = true): Offset? {
         val a = Math.toRadians(-rotation.toDouble())
         val dx = p.x - cx
         val dy = p.y - cy
-        val x = dx * Math.cos(a) - dy * Math.sin(a)
-        val y = dx * Math.sin(a) + dy * Math.cos(a)
-        return abs(x) <= w / 2 + slop && abs(y) <= h / 2 + slop
+        val flat = Offset((dx * Math.cos(a) - dy * Math.sin(a)).toFloat(), (dx * Math.sin(a) + dy * Math.cos(a)).toFloat())
+        val m = (if (bent) this else copy(corners = emptyList())).warp(depthOf(canvas.width, canvas.height)) ?: return flat
+        return inverse(m)?.let { through(it, flat.x, flat.y) }?.let { (x, y) -> Offset(x, y) }
+    }
+
+    /** Letak sudut ke-[i] di kanvas: kiri atas, kanan atas, kiri bawah, kanan bawah. Null kalau ada di belakang kamera. */
+    fun corner(i: Int, canvas: Size, pad: Float = 0f): Offset? {
+        val x = (i % 2 - 0.5f) * (w + 2 * pad)
+        val y = (i / 2 - 0.5f) * (h + 2 * pad)
+        val m = warp(depthOf(canvas.width, canvas.height))
+        val (u, v) = if (m == null) x to y else through(m, x, y) ?: return null
+        val a = Math.toRadians(rotation.toDouble())
+        return Offset((cx + u * Math.cos(a) - v * Math.sin(a)).toFloat(), (cy + u * Math.sin(a) + v * Math.cos(a)).toFloat())
     }
 
     /** Kotaknya setelah digoyang efek shake dan dibesarkan transisi. Bingkai pilihan di preview tidak ikut, supaya tetap bisa dipegang. */
     fun moved(item: DrawItem): Box {
-        val s = item.shake() ?: return copy(w = w * item.zoom, h = h * item.zoom, rotation = rotation + item.turn)
-        return Box(cx + s.x * w, cy + s.y * h, w * s.zoom * item.zoom, h * s.zoom * item.zoom, rotation + s.turn + item.turn)
+        val s = item.shake()
+        val k = item.zoom * (s?.zoom ?: 1f)
+        return copy(
+            cx = cx + (s?.x ?: 0f) * w, cy = cy + (s?.y ?: 0f) * h, w = w * k, h = h * k, rotation = rotation + item.turn + (s?.turn ?: 0f),
+            tiltX = tiltX + item.tiltX, tiltY = tiltY + item.tiltY, hinge = item.hinge,
+        )
     }
 }
 
 private const val MAX_SHIFT_PIXELS = 600_000f
+private val SAMPLE = listOf(Color(0xFF274B7A), Color(0xFF5FA3C7), Color(0xFFE9C48F), Color(0xFFC9694A), Color(0xFF4C7A45))
+/** Pengganti saat tidak ada yang perlu dipotong. */
+private val NOTHING = Reveal(0, 0, 0f, 0f, hide = false, RevealShape.BLOCKS)
 
 class Renderer(val assets: Assets) {
     private data class TextKey(val style: TextStyle, val width: Int, val px: Float, val font: Typeface)
@@ -102,7 +143,7 @@ class Renderer(val assets: Assets) {
             val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
             // Font yang tidak punya versi tebal atau miring ditebalkan dan dimiringkan oleh Android.
             typeface = Typeface.create(font, face); isUnderlineText = style.underline
-            textSize = px.coerceAtLeast(1f)
+            textSize = px.coerceAtLeast(1f); letterSpacing = style.spacing
         }
         val align = when (style.align) {
             TextAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
@@ -119,7 +160,7 @@ class Renderer(val assets: Assets) {
         val scale = v(Prop.SCALE)
         val w = v(Prop.WIDTH) * canvas.width * scale
         val h = l.text?.let { layout(it, w, it.size * canvas.height * scale).height.toFloat() } ?: (v(Prop.HEIGHT) * canvas.height * scale)
-        return Box((v(Prop.X) + item.slide) * canvas.width, (v(Prop.Y) + item.rise) * canvas.height, w, h, v(Prop.ROTATION))
+        return Box((v(Prop.X) + item.slide) * canvas.width, (v(Prop.Y) + item.rise) * canvas.height, w, h, v(Prop.ROTATION), v(Prop.TILT_X), v(Prop.TILT_Y), l.corners)
     }
 
     /**
@@ -135,9 +176,17 @@ class Renderer(val assets: Assets) {
         return image.asAndroidBitmap()
     }
 
+    /** Sejauh apa teks bisa keluar dari kotaknya karena garis tepi, bayangan, latar, dan animasi hurufnya, sebelum dikalikan skalanya. */
+    fun reach(item: DrawItem, canvas: Size): Float {
+        val s = item.layer.text ?: return 0f
+        val still = s.strokeWidth + s.size * (s.shadow * 1.1f + (if (s.shadow > 0f) s.shadowShift * 0.3f else 0f) + (if (s.background != null) 0.35f else 0f))
+        val moving = item.letters?.let { if (it.type == MotionType.SPREAD) item.layer.valueAt(Prop.WIDTH, item.local) * canvas.width * 0.3f else s.size * canvas.height } ?: 0f
+        return still * canvas.height + moving
+    }
+
     /**
      * Menggambar satu frame composition memenuhi [canvas].
-     * ponytail: dari semua efek, di sini hanya shake yang digambar, dan transisi digambar tanpa motion blur, cermin, dan tepi lembut. Jalur ini hanya untuk gambar kecil di daftar proyek
+     * ponytail: dari semua efek, di sini hanya shake dan pulse yang digambar, dan transisi digambar tanpa motion blur, cermin, tepi lembut, dan bentuk yang rumit. Jalur ini hanya untuk gambar kecil di daftar proyek
      * dan preview yang mesin videonya belum siap. Yang lain ada di shader.
      */
     fun DrawScope.drawFrame(p: Project, compId: String, t: Long, canvas: Size = size) =
@@ -168,12 +217,19 @@ class Renderer(val assets: Assets) {
     }
 
     private fun DrawScope.drawItem(p: Project, compId: String, item: DrawItem, t: Long, canvas: Size, asMask: Boolean = false) {
-        val r = item.reveal ?: return drawWhole(p, compId, item, t, canvas, asMask)
-        val shown = Path().apply {
-            if (r.x == 0 && r.y == 0) addOval(Rect(canvas.center, canvas.center.getDistance() * r.progress))
-            else addRect(Rect(Offset(if (r.x < 0) canvas.width * (1 - r.progress) else 0f, if (r.y < 0) canvas.height * (1 - r.progress) else 0f), Size(if (r.x == 0) canvas.width else canvas.width * r.progress, if (r.y == 0) canvas.height else canvas.height * r.progress)))
-        }
+        val r = item.reveal?.takeIf { !it.local } ?: return drawWhole(p, compId, item, t, canvas, asMask)
+        val shown = opened(r, Rect(Offset.Zero, canvas)) ?: return drawWhole(p, compId, if (r.hide) item else item.copy(alpha = item.alpha * r.progress), t, canvas, asMask)
         clipPath(shown, if (r.hide) ClipOp.Difference else ClipOp.Intersect) { drawWhole(p, compId, item, t, canvas, asMask) }
+    }
+
+    /** Bagian [area] yang sudah terbuka, atau null untuk bentuk yang hanya ada di shader. */
+    private fun opened(r: Reveal, area: Rect): Path? = when (r.shape) {
+        RevealShape.CIRCLE -> Path().apply { addOval(Rect(area.center, Offset(area.width, area.height).getDistance() / 2 * r.progress)) }
+        RevealShape.LINE -> Path().apply {
+            val size = Size(if (r.x == 0) area.width else area.width * r.progress, if (r.y == 0) area.height else area.height * r.progress)
+            addRect(Rect(Offset(if (r.x < 0) area.right - size.width else area.left, if (r.y < 0) area.bottom - size.height else area.top), size))
+        }
+        else -> null
     }
 
     private fun DrawScope.drawWhole(p: Project, compId: String, item: DrawItem, t: Long, canvas: Size, asMask: Boolean) {
@@ -194,8 +250,10 @@ class Renderer(val assets: Assets) {
         val alpha = l.valueAt(Prop.OPACITY, item.local) * item.alpha
         if (alpha <= 0f) return
         val adjustment = l.adjustmentAt(item.local)
-        transformed(box(item, canvas), item) { b ->
-            val bounds = b.inflate((l.shape?.strokeWidth ?: 0f) * canvas.width + (l.text?.strokeWidth ?: 0f) * canvas.height)
+        transformed(box(item, canvas), item, canvas) { b ->
+            val bounds = b.inflate((l.shape?.strokeWidth ?: 0f) * canvas.width + reach(item, canvas) * l.valueAt(Prop.SCALE, item.local))
+            val open = item.reveal?.takeIf { it.local }
+            opened(open ?: NOTHING, bounds)?.takeIf { open != null }?.let { drawContext.canvas.clipPath(it, if (open!!.hide) ClipOp.Difference else ClipOp.Intersect) }
             val plain = alpha >= 1f && adjustment.isNeutral && mask == null
             val body: DrawScope.() -> Unit = {
                 content(p, item, b, canvas)
@@ -206,9 +264,13 @@ class Renderer(val assets: Assets) {
         }
     }
 
-    private inline fun DrawScope.transformed(b: Box, item: DrawItem? = null, crossinline draw: DrawScope.(Rect) -> Unit) = withTransform({
+    private inline fun DrawScope.transformed(b: Box, item: DrawItem? = null, canvas: Size = size, crossinline draw: DrawScope.(Rect) -> Unit) = withTransform({
         val m = if (item == null) b else b.moved(item)
         translate(m.cx, m.cy); rotate(m.rotation, Offset.Zero)
+        m.warp(depthOf(canvas.width, canvas.height))?.let { w ->
+            // Compose menulis matriksnya 4 x 4 per kolom.
+            transform(Matrix(floatArrayOf(w[0], w[3], 0f, w[6], w[1], w[4], 0f, w[7], 0f, 0f, 1f, 0f, w[2], w[5], 0f, w[8])))
+        }
         if (m.w != b.w && b.w > 0f) scale(m.w / b.w, m.w / b.w, Offset.Zero)
     }) { draw(Rect(-b.w / 2, -b.h / 2, b.w / 2, b.h / 2)) }
 
@@ -275,7 +337,7 @@ class Renderer(val assets: Assets) {
         val l = item.layer
         when (l.type) {
             LayerType.VIDEO, LayerType.IMAGE -> translate(b.left, b.top) { media(p.media(l.mediaId), b.size, l.chromaKey) }
-            LayerType.TEXT -> l.text?.let { text(it, b, canvas, l.valueAt(Prop.SCALE, item.local)) }
+            LayerType.TEXT -> l.text?.let { text(it, b, canvas, l.valueAt(Prop.SCALE, item.local), item.letters) }
             LayerType.SHAPE, LayerType.LINE -> l.shape?.let { shape(it, b, canvas) }
             LayerType.COMPOSITION -> translate(b.left, b.top) {
                 scale(b.width / canvas.width, b.height / canvas.height, Offset.Zero) {
@@ -331,20 +393,104 @@ class Renderer(val assets: Assets) {
         drawContext.canvas.nativeCanvas.drawText(name, area.width / 2, area.height / 2 + px * 1.4f, paint)
     }
 
-    private fun DrawScope.text(s: TextStyle, b: Rect, canvas: Size, scale: Float) {
-        val layout = layout(s, b.width, s.size * canvas.height * scale)
+    /** Contoh tulisan untuk kartu pilihan: satu baris di tengah. */
+    fun DrawScope.sample(s: TextStyle) {
+        val canvas = Size(size.width, size.height * 0.3f / s.size)
+        val h = layout(s, size.width, s.size * canvas.height).height
+        text(s, Rect(0f, (size.height - h) / 2, size.width, (size.height + h) / 2), canvas, 1f, null)
+    }
+
+    /** Contoh filter untuk kartu pilihan: gambar [m] memenuhi kartunya, atau gradasi warna kalau belum ada gambar. */
+    fun DrawScope.filtered(m: Media?, f: Filter?) = sheet(Rect(Offset.Zero, size), filter = f?.let { colorFilter(Adjustment(filter = it)) }) {
+        val k = if (m == null || m.width == 0 || m.height == 0) 0f else max(size.width / m.width, size.height / m.height)
+        if (k == 0f || m!!.uri !in assets.bitmaps) drawRect(Brush.linearGradient(SAMPLE))
+        else translate((size.width - m.width * k) / 2, (size.height - m.height * k) / 2) { media(m, Size(m.width * k, m.height * k)) }
+    }
+
+    private fun DrawScope.text(s: TextStyle, b: Rect, canvas: Size, scale: Float, letters: Letters?) {
+        val px = s.size * canvas.height * scale
+        val layout = layout(s, b.width, px)
         val native = drawContext.canvas.nativeCanvas
         native.save()
         native.translate(b.left, b.top)
         val paint = layout.paint
-        if (s.strokeWidth > 0f) {
-            paint.style = AndroidPaint.Style.STROKE; paint.strokeJoin = AndroidPaint.Join.ROUND
-            paint.strokeWidth = s.strokeWidth * canvas.height * scale * 2; paint.color = s.strokeColor.toInt()
-            layout.draw(native)
+        fun pass(style: AndroidPaint.Style, color: Long, shade: Boolean) {
+            paint.style = style; paint.color = color.toInt()
+            if (shade) (s.shadowShift * px * 0.2f).let { paint.setShadowLayer(s.shadow * px * 0.6f, it, it, s.shadowColor.toInt()) } else paint.clearShadowLayer()
+            if (letters == null) layout.draw(native) else letters(native, layout, letters, px)
         }
-        paint.style = AndroidPaint.Style.FILL; paint.color = s.color.toInt()
-        layout.draw(native)
+        s.background?.let { box(native, layout, it, px, letters) }
+        if (s.strokeWidth > 0f) {
+            paint.strokeJoin = AndroidPaint.Join.ROUND; paint.strokeWidth = s.strokeWidth * canvas.height * scale * 2
+            pass(AndroidPaint.Style.STROKE, s.strokeColor, s.shadow > 0f)
+        }
+        pass(AndroidPaint.Style.FILL, s.color, s.shadow > 0f && s.strokeWidth <= 0f)
+        paint.clearShadowLayer()
         native.restore()
+    }
+
+    /** Kotak membulat di belakang setiap baris, selebar tulisannya. Selama hurufnya muncul, kotaknya ikut memudar. */
+    private fun box(canvas: android.graphics.Canvas, layout: StaticLayout, color: Long, px: Float, letters: Letters?) {
+        val shown = letters?.let { l -> (if (l.leaving) 1 - l.time else l.time).let { (it * 3).coerceAtMost(1f) } } ?: 1f
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { this.color = color.toInt(); alpha = (alpha * shown).toInt() }
+        for (i in 0 until layout.lineCount) if (layout.getLineWidth(i) > 0f) canvas.drawRoundRect(
+            layout.getLineLeft(i) - px * 0.3f, layout.getLineTop(i) - px * 0.08f, layout.getLineRight(i) + px * 0.3f, layout.getLineBottom(i) + px * 0.08f, px * 0.18f, px * 0.18f, paint,
+        )
+    }
+
+    /** Menggambar teks sepotong demi sepotong di tempat yang sama dengan susunan biasanya, lalu menggerakkan setiap potongan. */
+    private fun letters(canvas: android.graphics.Canvas, layout: StaticLayout, a: Letters, px: Float) {
+        val text = layout.text.toString()
+        val paint = layout.paint
+        val solid = paint.alpha
+        val parts = pieces(layout, text, words = a.type == MotionType.WORDS)
+        for ((i, part) in parts.withIndex()) {
+            val (from, to) = part
+            val away = a.away(i, parts.size)
+            val p = away.coerceIn(0f, 1f)
+            if (p >= 1f) continue
+            val line = layout.getLineForOffset(from)
+            val width = paint.measureText(text, from, to)
+            val rtl = layout.isRtlCharAt(from)
+            val x = layout.getPrimaryHorizontal(from) - if (rtl) width else 0f
+            val cx = x + width / 2
+            val cy = layout.getLineBaseline(line) - px * 0.35f
+            paint.alpha = (solid * when (a.type) { MotionType.TYPEWRITER -> 1f; MotionType.LETTER_POP -> ((1 - p) * 3).coerceAtMost(1f); else -> 1 - p }).toInt()
+            canvas.save()
+            val side = if (a.leaving) 1 else -1
+            canvas.translate(cx, cy)
+            when (a.type) {
+                MotionType.WORDS -> canvas.translate(0f, px * 0.5f * away * -side)
+                MotionType.LETTERS -> canvas.translate(a.direction.x * side * px * 0.8f * away, a.direction.y * side * px * 0.8f * away)
+                MotionType.LETTER_POP -> (1 - away).coerceAtLeast(0.01f).let { canvas.scale(it, it) }
+                MotionType.LETTER_SPIN -> { canvas.rotate(120f * side * away); (1 - 0.5f * p).let { canvas.scale(it, it) } }
+                MotionType.SPREAD -> canvas.translate((cx - layout.width / 2f) * 0.6f * away, 0f)
+                else -> Unit
+            }
+            canvas.drawTextRun(text, from, to, layout.getLineStart(line), layout.getLineEnd(line), -width / 2, px * 0.35f, rtl, paint)
+            canvas.restore()
+        }
+        paint.alpha = solid
+    }
+
+    /** Batas setiap huruf atau kata yang terlihat. Kata yang patah ke baris berikutnya dihitung dua. */
+    private fun pieces(layout: StaticLayout, text: String, words: Boolean): List<Pair<Int, Int>> {
+        val cuts = if (words) BreakIterator.getWordInstance() else BreakIterator.getCharacterInstance()
+        cuts.setText(text)
+        val all = mutableListOf<Pair<Int, Int>>()
+        for (line in 0 until layout.lineCount) {
+            val end = layout.getLineEnd(line)
+            var from = layout.getLineStart(line)
+            while (from < end) {
+                val to = cuts.following(from).let { if (it == BreakIterator.DONE) end else minOf(it, end) }
+                val last = all.lastOrNull()
+                // Tanda baca menempel ke kata di depannya.
+                if (words && last != null && last.second == from && text.substring(from, to).none { it.isLetterOrDigit() || it.isWhitespace() }) all[all.lastIndex] = last.first to to
+                else if (text.substring(from, to).isNotBlank()) all += from to to
+                from = to
+            }
+        }
+        return all
     }
 
     private fun DrawScope.shape(s: ShapeStyle, b: Rect, canvas: Size) {
@@ -376,10 +522,17 @@ fun colorMatrix(a: Adjustment): FloatArray {
     val offset = 127.5f * (1 - c) + a.brightness * 1.275f
     val warm = c * (1 + a.temperature * 0.003f)
     val cool = c * (1 - a.temperature * 0.003f)
-    return floatArrayOf(
+    val m = floatArrayOf(
         (r + s) * warm, g * warm, b * warm, 0f, offset,
         r * c, (g + s) * c, b * c, 0f, offset,
         r * cool, g * cool, (b + s) * cool, 0f, offset,
         0f, 0f, 0f, 1f, 0f,
     )
+    // Filter dihitung sesudahnya: matriksnya dikalikan di depan.
+    val f = a.filter?.matrix(a.filterAmount) ?: return m
+    return FloatArray(20) { i ->
+        val row = i / 5
+        val k = i % 5
+        if (row == 3) m[i] else (0..2).sumOf { (f[row * 4 + it] * m[it * 5 + k]).toDouble() }.toFloat() + if (k == 4) f[row * 4 + 3] * 255 else 0f
+    }
 }

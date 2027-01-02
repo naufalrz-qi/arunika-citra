@@ -8,15 +8,19 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 - **Video dan musik dari HP**: arah rekaman, durasi, dan suaranya dibaca dari file, lalu gambar kecil dan gelombang suaranya muncul di timeline. File yang hilang ditandai dan bisa diganti
 - **Preview** digambar GPU dengan video dan suara asli, dan gambarnya mengikuti jam suara. Video di atas 720p dibuatkan salinan 540p (proxy) di latar belakang supaya tetap lancar. Proxy bisa dihapus dari Settings
-- **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
+- **Timeline**: split, trim, urutkan, kecepatan 10% sampai 400%, marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
 - **Ketukan musik**: ketukan di klip musik dicari otomatis lalu ditandai. Klip yang digeser atau di-trim menempel ke tandanya, dan semua potongan di track utama bisa dipindah ke ketukan terdekat sekaligus
 - **Lirik musik**: kata yang dinyanyikan didengarkan di HP, tanpa internet. Awal setiap baris diberi tanda, dan semua barisnya bisa dijadikan teks sekaligus. Lirik yang benar bisa ditempel, dan waktunya dicocokkan sendiri. Hanya untuk HP 64 bit
 - **Pergantian scene**: potongan di dalam video dicari otomatis lalu ditandai, dan klipnya bisa dipotong di semua tanda sekaligus
-- **Transisi**: 17 jenis, termasuk zoom, whip pan, dan spin dengan motion blur. Arah, kekuatan, dan cepat lambatnya bisa diatur
+- **Transisi**: 33 jenis, dari dissolve dan wipe sampai zoom dengan motion blur, 3D flip, dan 3D cube. Arah, kekuatan, dan cepat lambatnya bisa diatur
+- **Animasi masuk dan keluar**: 15 jenis untuk semua klip, dan 6 lagi khusus teks yang bergerak huruf demi huruf atau kata demi kata. Durasi, arah, dan cepat lambatnya bisa diatur
+- **Miring 3D dan perspektif bebas**: klip, gambar, teks, dan shape bisa dimiringkan, atau keempat sudutnya ditarik di preview
+- **Smooth motion**: gambar di antara dua frame dibuatkan dengan optical flow, untuk slow motion yang halus dan video 30 fps yang diputar di 60 fps
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna. Mengubah nilainya langsung membuat keyframe, dengan 5 kurva jadi dan grafik yang bisa digeser
-- **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
+- **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, underline, bayangan, dan latar. Ada 14 preset teks lengkap dengan animasinya
 - **Warna**: brightness, contrast, saturation, temperature, hue, HSL untuk 8 kelompok warna, adjustment layer, terapkan ke semua, serta salin dan tempel
-- **Efek**: shake, chromatic aberration, glitch, retro film, VHS, zoom blur, pixelate, grain, dan vignette
+- **Filter**: 18 jenis dengan kekuatan yang bisa diatur, dan Auto HD untuk membersihkan bintik dan menajamkan video
+- **Efek**: 25 jenis dalam 6 kelompok, misalnya shake, glow, VHS, glitch, kaleidoscope, dan halftone, ditambah 11 preset gabungan
 - **Mask**: persegi, elips, garis pembagi, dan mask dari teks atau layer lain
 - **Chroma key** hijau dan biru, dengan toleransi dan kehalusan tepi
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri

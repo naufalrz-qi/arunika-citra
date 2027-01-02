@@ -12,6 +12,7 @@ enum class Prop(val min: Float, val max: Float) {
     @SerialName("brightness") BRIGHTNESS(-100f, 100f), @SerialName("contrast") CONTRAST(-100f, 100f),
     @SerialName("saturation") SATURATION(-100f, 100f),
     @SerialName("temperature") TEMPERATURE(-100f, 100f), @SerialName("hue") HUE(-180f, 180f),
+    @SerialName("tiltX") TILT_X(-3600f, 3600f), @SerialName("tiltY") TILT_Y(-3600f, 3600f),
 }
 
 /** Properti yang diberi keyframe bersama-sama, supaya posisi X dan Y tidak terpisah. */
@@ -19,6 +20,7 @@ enum class PropGroup(val props: List<Prop>) {
     POSITION(listOf(Prop.X, Prop.Y)),
     SIZE(listOf(Prop.SCALE, Prop.WIDTH, Prop.HEIGHT)),
     ROTATION(listOf(Prop.ROTATION)),
+    TILT(listOf(Prop.TILT_X, Prop.TILT_Y)),
     OPACITY(listOf(Prop.OPACITY)),
     VOLUME(listOf(Prop.VOLUME)),
     ADJUSTMENT(listOf(Prop.BRIGHTNESS, Prop.CONTRAST, Prop.SATURATION, Prop.TEMPERATURE, Prop.HUE)),
@@ -85,6 +87,8 @@ fun Layer.base(prop: Prop): Float = when (prop) {
     Prop.SATURATION -> adjustment.saturation
     Prop.TEMPERATURE -> adjustment.temperature
     Prop.HUE -> adjustment.hue
+    Prop.TILT_X -> tiltX
+    Prop.TILT_Y -> tiltY
 }
 
 fun Layer.withBase(prop: Prop, value: Float): Layer {
@@ -103,6 +107,8 @@ fun Layer.withBase(prop: Prop, value: Float): Layer {
         Prop.SATURATION -> copy(adjustment = adjustment.copy(saturation = v))
         Prop.TEMPERATURE -> copy(adjustment = adjustment.copy(temperature = v))
         Prop.HUE -> copy(adjustment = adjustment.copy(hue = v))
+        Prop.TILT_X -> copy(tiltX = v)
+        Prop.TILT_Y -> copy(tiltY = v)
     }
 }
 

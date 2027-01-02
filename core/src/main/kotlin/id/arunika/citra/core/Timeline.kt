@@ -96,8 +96,8 @@ fun Project.split(compId: String, layerId: String, at: Long): Project {
     }
     val (k1, k2) = l.splitKeys(local)
     val cut = l.sourceAt(local)
-    val first = l.copy(sourceOut = cut, keyframes = k1, fadeOut = 0)
-    val second = l.copy(id = newId(), sourceIn = cut, start = l.start + local, keyframes = k2, fadeIn = 0, row = if (c.isMain(layerId)) "" else l.rowId)
+    val first = l.copy(sourceOut = cut, keyframes = k1, fadeOut = 0, animOut = null)
+    val second = l.copy(id = newId(), sourceIn = cut, start = l.start + local, keyframes = k2, fadeIn = 0, animIn = null, row = if (c.isMain(layerId)) "" else l.rowId)
     fun List<Layer>.replaced() = flatMap { if (it.id == layerId) listOf(first, second) else listOf(it) }
     return edit(compId) { k ->
         k.copy(
@@ -151,8 +151,11 @@ fun Project.trimEnd(compId: String, layerId: String, delta: Long): Project {
     return change(compId, layerId) { it.copy(sourceOut = (it.sourceOut + d * it.speedPercent / 100).coerceAtMost(limit)) }
 }
 
+/** Kecepatan yang boleh dipakai, dalam persen. */
+val SPEEDS = 10..400
+
 fun Project.setSpeed(compId: String, layerId: String, percent: Int): Project {
-    val p = percent.coerceIn(25, 400)
+    val p = percent.coerceIn(SPEEDS)
     return change(compId, layerId) { l ->
         // Dibulatkan ke frame supaya bisa dipilih lagi. Kalau dua keyframe jatuh di frame yang sama, yang terakhir dipakai.
         val keys = l.keyframes.sortedBy { it.time }.map { it.copy(time = roundToFrame(it.time * l.speedPercent / p, fps)) }
@@ -345,6 +348,9 @@ fun Project.applyAdjustmentToAll(compId: String, value: Adjustment, exceptId: St
         if (target) it.withAdjustment(value) else it
     }
 }
+
+/** Lebih banyak frame per detik. Hanya ke kelipatannya, supaya semua potongan tetap jatuh tepat di awal frame. */
+fun Project.withFps(new: Int): Project = if (new % fps == 0) copy(fps = new) else throw EditRejected("This project can't be switched to $new fps.")
 
 /** Keyframe warna di klip tujuan dihapus. Kalau tidak, nilai yang ditempel tidak akan terlihat. */
 fun Layer.withAdjustment(value: Adjustment): Layer = clearKeys(PropGroup.ADJUSTMENT).copy(adjustment = value)

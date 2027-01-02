@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.core.*
 
-enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, EFFECTS, BEATS, LYRICS, SCENES, MASK, CHROMA, LAYERS, MARKER, RELINK }
+enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, MOTION, AUDIO, TEXT, SHAPE, TRANSFORM, TILT, KEYFRAME, COLOR, FILTER, EFFECTS, HD, BEATS, LYRICS, SCENES, MASK, CHROMA, LAYERS, MARKER, RELINK }
 
 /** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
 @Stable
@@ -35,7 +35,12 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     var playhead by mutableLongStateOf(0L)
         private set
-    var playing by mutableStateOf(false)
+    private var running by mutableStateOf(false)
+    /** Cuplikan yang sedang diputar: berhenti di waktu pertama, lalu playhead kembali ke waktu kedua. */
+    private var peeking: Pair<Long, Long>? = null
+    var playing: Boolean
+        get() = running
+        set(on) { running = on; peeking = null }
     /** Lebar 1 detik di timeline, dalam dp. */
     var zoom by mutableFloatStateOf(56f)
 
@@ -74,6 +79,20 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
     fun canEdit(group: PropGroup): Boolean = playheadOnSelected || selected?.isAnimated(group) != true
 
     fun seek(t: Long) { playhead = t.coerceIn(0, duration) }
+
+    /** Memutar sebentar bagian yang baru diatur, lalu kembali ke tempat semula. */
+    fun peek(from: Long, to: Long) {
+        val back = peeking?.second ?: playhead
+        seekFrame(from); running = true; peeking = to.coerceAtMost(duration) to back
+    }
+
+    /** Dipanggil setiap frame selama diputar. */
+    fun stopAtEnd() {
+        val (end, back) = peeking ?: (duration to null)
+        if (playhead < end) return
+        playing = false
+        if (back != null) seek(back)
+    }
 
     /** Menggulir selama jari menahan klip di tepi layar. Ujung timeline bisa ikut memendek, dan baru dirapikan oleh [done]. */
     fun glide(t: Long) { playhead = t.coerceIn(0, maxOf(duration, playhead)) }
@@ -133,8 +152,8 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     fun select(id: String) {
         if (multiSelect) { selection = if (id in selection) selection - id else selection + id; return }
-        if (selection != setOf(id)) { selection = setOf(id); if (panel != Panel.KEYFRAME && panel != Panel.LAYERS && panel != Panel.TRANSFORM && panel != Panel.COLOR) panel = null }
-        if (panel == Panel.KEYFRAME || panel == Panel.TRANSFORM || panel == Panel.COLOR) if (selected?.supports(panel!!) != true) panel = null
+        if (selection != setOf(id)) { selection = setOf(id); if (panel != Panel.LAYERS && panel !in STAYS) panel = null }
+        if (panel in STAYS) if (selected?.supports(panel!!) != true) panel = null
     }
 
     fun clearSelection() { selection = emptySet(); multiSelect = false; if (panel.needsLayer) panel = null }
@@ -214,6 +233,9 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
     }
 }
 
+/** Panel yang tetap terbuka saat klip lain dipilih, karena sering dipakai untuk beberapa klip berturut-turut. */
+private val STAYS = setOf(Panel.KEYFRAME, Panel.TRANSFORM, Panel.COLOR, Panel.FILTER, Panel.MOTION)
+
 private val Panel?.needsLayer: Boolean get() = when (this) {
     null, Panel.IMPORT, Panel.SHAPES, Panel.LAYERS, Panel.MARKER -> false
     else -> true
@@ -221,9 +243,10 @@ private val Panel?.needsLayer: Boolean get() = when (this) {
 
 fun Layer.supports(p: Panel): Boolean = when (p) {
     Panel.TRANSFORM -> isVisual
-    Panel.COLOR -> type == LayerType.VIDEO || type == LayerType.IMAGE || type == LayerType.ADJUSTMENT || type == LayerType.COMPOSITION
+    Panel.TILT, Panel.MOTION -> isVisual && type != LayerType.ADJUSTMENT
+    Panel.COLOR, Panel.FILTER -> type == LayerType.VIDEO || type == LayerType.IMAGE || type == LayerType.ADJUSTMENT || type == LayerType.COMPOSITION
     Panel.MASK, Panel.EFFECTS -> isVisual
-    Panel.CHROMA -> type == LayerType.VIDEO || type == LayerType.IMAGE
+    Panel.CHROMA, Panel.HD -> type == LayerType.VIDEO || type == LayerType.IMAGE
     Panel.AUDIO -> hasSpeed
     Panel.BEATS, Panel.LYRICS -> type == LayerType.AUDIO
     Panel.SCENES -> type == LayerType.VIDEO
@@ -234,6 +257,7 @@ fun Layer.supports(p: Panel): Boolean = when (p) {
 fun Layer.keyGroups(): List<PropGroup> = PropGroup.entries.filter {
     when (it) {
         PropGroup.POSITION, PropGroup.SIZE, PropGroup.ROTATION, PropGroup.OPACITY -> isVisual
+        PropGroup.TILT -> supports(Panel.TILT)
         PropGroup.VOLUME -> supports(Panel.AUDIO)
         PropGroup.ADJUSTMENT -> supports(Panel.COLOR)
     }

@@ -97,7 +97,7 @@ class Program(vertex: String, fragment: String) {
     fun whole(w: Int, h: Int, matrix: FloatArray) {
         use()
         GLES30.glUniform2f(this["uCanvas"], w.toFloat(), h.toFloat()); GLES30.glUniform4f(this["uBox"], w / 2f, h / 2f, w.toFloat(), h.toFloat())
-        GLES30.glUniform2f(this["uTurn"], 1f, 0f); GLES30.glUniform1f(this["uPad"], 0f); GLES30.glUniform1f(this["uGrow"], 1f); GLES30.glUniform1f(this["uAlpha"], 1f)
+        GLES30.glUniform2f(this["uTurn"], 1f, 0f); GLES30.glUniformMatrix3fv(this["uWarp"], 1, false, LEVEL, 0); GLES30.glUniform1f(this["uPad"], 0f); GLES30.glUniform1f(this["uGrow"], 1f); GLES30.glUniform1f(this["uAlpha"], 1f)
         // Dua sampler yang jenisnya berbeda tidak boleh menunjuk tempat yang sama.
         GLES30.glUniform1i(this["uStencil"], 1)
         GLES30.glUniformMatrix4fv(this["uTex"], 1, false, matrix, 0)
@@ -118,6 +118,9 @@ fun newTexture(target: Int): Int {
 }
 
 fun dropTexture(id: Int) = GLES30.glDeleteTextures(1, intArrayOf(id), 0)
+
+/** Layer yang tidak miring. */
+val LEVEL = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
 const val VIDEO_TEXTURE = GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 

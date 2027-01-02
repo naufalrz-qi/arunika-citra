@@ -221,9 +221,9 @@ class FlowTest : Shots() {
     }
 
     @Test fun `efek dinyalakan, diatur, dan digabung`() {
-        reels(); tap("Video Morning beach, 5 s"); tool("Effects"); tap("Shake"); tap("Glitch"); shot("49-efek")
+        reels(); tap("Video Morning beach, 5 s"); tool("Effects"); tap("Camera"); tap("Shake"); tap("Digital"); tap("Glitch"); shot("49-efek")
         assertEquals(listOf(Effect(EffectType.SHAKE), Effect(EffectType.GLITCH)), s.selected!!.effects)
-        tap("Shake"); assertEquals(listOf(EffectType.GLITCH), s.selected!!.effects.map { it.type }); assertEquals(3, s.history.past.size)
+        tap("Camera"); tap("Shake"); assertEquals(listOf(EffectType.GLITCH), s.selected!!.effects.map { it.type }); assertEquals(3, s.history.past.size)
     }
 
     @Test fun `tombol pindah track dan pisah suara`() {

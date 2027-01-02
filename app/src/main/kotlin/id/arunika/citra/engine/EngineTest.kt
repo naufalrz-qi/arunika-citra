@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import id.arunika.citra.BuildConfig
 import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.Project
+import id.arunika.citra.core.Smooth
 import id.arunika.citra.core.RATE
 import id.arunika.citra.core.videoNeeds
 import id.arunika.citra.render.Assets
@@ -114,6 +115,7 @@ class EngineTest(context: Context) {
                 step("Preview, three videos") { preview(g, surface, testScene(clip.path), TEST_FRAMES, handler, memory) + memory.line(500) }
                 step("Preview, two clips with a transition and 2x speed") { preview(g, surface, cutScene(clip.path), CUT_FRAMES, handler, null) }
                 step("Move the playhead") { scrub(g, handler) }
+                step("Smooth motion") { smooth(g, handler) }
                 step("Export 1080p") { listOf(export()) + memory.line(600) }
                 g.idle()
                 canSave = result.length() > 0
@@ -265,6 +267,38 @@ class EngineTest(context: Context) {
                 verdict(wrong == 0, "$wrong of $JUMPS jumps showed the wrong frame"),
             )
         } finally { strip.release() }
+    }
+
+    /** Kedua frame di sekitar setiap waktu harus tepat, saat diputar berurutan dan saat melompat. */
+    private fun smooth(gl: Gl, handler: Handler): List<String> {
+        val strip = Reader(video = false)
+        val video = VideoSource(app, clip.path, handler)
+        val smoother = lazy { Smoother() }
+        val random = Random(2)
+        val times = ArrayList<Long>()
+        var wrong = 0
+        var first = ""
+        try {
+            video.pairs = true
+            val list = (0 until 60).toList() + List(20) { random.nextInt(CUT_FRAMES) }
+            for ((i, n) in list.withIndex()) {
+                tick(i * 15, list.size * 15)
+                for ((near, late) in listOf(n to 200L, n + 1 to 33_033L)) {
+                    val us = n * 1_000_000L / TEST_FPS + late
+                    val ready = video.latch(us, 5_000_000_000L, smoother.value)
+                    video.error?.let { throw it }
+                    check(ready) { "${video.name} gave no picture at ${us / 1000} ms" }
+                    video.smooth(us, Smooth.BLEND, smoother)
+                    val seen = frameNumber(strip.read(video.between!!.texture, FLIP))
+                    if (seen != near) { if (wrong++ == 0) first = ". First: frame $near shows $seen" }
+                }
+                gl.finish()
+                val began = System.nanoTime()
+                video.smooth(n * 1_000_000L / TEST_FPS + 16_667, Smooth.FLOW, smoother); gl.finish()
+                times += System.nanoTime() - began
+            }
+        } finally { video.release(); video.join(); strip.release(); if (smoother.isInitialized()) smoother.value.release() }
+        return listOf(verdict(wrong == 0, "$wrong of ${times.size * 2} neighbour frames were wrong$first"), "Optical flow takes ${ms(percentile(times, 0.5))} ms per frame, worst ${ms(times.max())} ms")
     }
 
     /** Frame yang sama dari preview, yang memakai proxy, dan dari file hasil export. */

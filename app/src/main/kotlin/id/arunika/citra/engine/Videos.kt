@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.Project
+import id.arunika.citra.core.Smooth
 import id.arunika.citra.core.VideoNeed
 import id.arunika.citra.core.frameTicks
 import id.arunika.citra.core.toMicros
@@ -32,6 +33,7 @@ class Videos(private val context: Context, private val assets: Assets, private v
     }
 
     private val slots = LinkedHashMap<String, Slot>()
+    private val smoother = lazy { Smoother() }
     private var round = 0
     /** Sampai frame ini, videonya sudah disiapkan. */
     private var edge = 0L
@@ -45,6 +47,8 @@ class Videos(private val context: Context, private val assets: Assets, private v
     /** Decoder yang punya gambar untuk video ini. */
     operator fun get(key: String): VideoSource? = slots[key]?.let { s -> s.source.takeIf { it.filled } ?: s.last }
 
+    private fun VideoSource.want(v: VideoNeed) { pairs = v.layer.smooth != Smooth.OFF; prepare(toMicros(v.source)) }
+
     private fun frame(p: Project) = frameTicks(fps ?: p.fps)
 
     /** Memasang gambar semua video di frame ke-[n]. False kalau ada yang belum siap dalam [waitNs]. Yang gagal tidak ditunggu. */
@@ -53,12 +57,14 @@ class Videos(private val context: Context, private val assets: Assets, private v
         val needs = p.videoNeeds(compId, n * frame(p))
         round++
         // Semua diminta dulu baru ditunggu, supaya decoder-nya bekerja bersamaan.
-        for (v in needs) slot(p, v, needs).apply { seen = round; early = false; source.prepare(toMicros(v.source)) }
+        for (v in needs) slot(p, v, needs).apply { seen = round; early = false; source.want(v) }
         var ready = true
         stuck = 0
         for (v in needs) {
             val s = slots.getValue(v.key)
-            val ok = s.source.latch(toMicros(v.source), if (s.failed) 0 else began + waitNs - System.nanoTime())
+            val ok = s.source.latch(toMicros(v.source), if (s.failed) 0 else began + waitNs - System.nanoTime(), if (s.source.pairs) smoother.value else null)
+            // Selama frame barunya belum siap, gambar buatan yang terakhir tetap dipakai.
+            if (ok || !s.source.pairs) s.source.smooth(toMicros(v.source), v.layer.smooth, smoother)
             if (s.source.filled) { s.last?.release(); s.last = null }
             val e = s.source.error
             if (e != null && !s.failed) { s.failed = true; onFail(p.media(v.layer.mediaId)!!, e) }
@@ -73,7 +79,7 @@ class Videos(private val context: Context, private val assets: Assets, private v
 
     /** Dipanggil setelah frame ke-[n] tampil: menyiapkan frame berikutnya, dan membuka klip yang tampil dalam satu detik ke depan. */
     fun ahead(p: Project, compId: String, n: Long) {
-        for (v in p.videoNeeds(compId, (n + 1) * frame(p))) slots[v.key]?.takeIf { it.seen == round }?.source?.prepare(toMicros(v.source))
+        for (v in p.videoNeeds(compId, (n + 1) * frame(p))) slots[v.key]?.takeIf { it.seen == round }?.source?.want(v)
         edge = maxOf(edge, n)
         while (edge < n + (fps ?: p.fps) && soon(p, p.videoNeeds(compId, (edge + 1) * frame(p)))) edge++
     }
@@ -84,7 +90,7 @@ class Videos(private val context: Context, private val assets: Assets, private v
             val s = slots[v.key]
             if (s != null && (s.early || s.seen == round)) continue
             if (stuck > 0 || slots.values.count { it.early } >= EARLY) return false
-            slot(p, v, needs).apply { early = true; source.prepare(toMicros(v.source)) }
+            slot(p, v, needs).apply { early = true; source.want(v) }
         }
         return true
     }
@@ -121,5 +127,6 @@ class Videos(private val context: Context, private val assets: Assets, private v
         slots.values.forEach(::close)
         slots.values.forEach { it.source.join(); it.last?.join() }
         slots.clear()
+        if (smoother.isInitialized()) smoother.value.release()
     }
 }

@@ -26,7 +26,7 @@ import java.time.format.DateTimeParseException
  * Menambah atau mengubah isinya berarti menaikkan SCHEMA_VERSION, dan versi lama tetap harus bisa dibuka.
  */
 
-const val SCHEMA_VERSION = 5
+const val SCHEMA_VERSION = 6
 
 /** Proyek ini ditulis oleh aplikasi yang lebih baru. Filenya tidak boleh diubah. */
 class NewerFormat(val projectName: String?) : Exception("Newer project format")
@@ -51,7 +51,7 @@ private fun Project.requireSound() {
     fun walk(id: String, depth: Int) {
         require(depth <= MAX_DEPTH) { "Compositions nest too deep at $id" }
         for (l in requireNotNull(findComposition(id)) { "No composition $id" }.all) {
-            require(l.speedPercent in 25..400) { "Bad speed in ${l.id}" }
+            require(l.speedPercent in SPEEDS) { "Bad speed in ${l.id}" }
             require(l.type != LayerType.COMPOSITION || l.compositionId != null) { "Empty composition layer ${l.id}" }
             l.compositionId?.let { walk(it, depth + 1) }
         }

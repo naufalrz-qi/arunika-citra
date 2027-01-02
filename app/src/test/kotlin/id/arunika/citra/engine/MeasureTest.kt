@@ -57,6 +57,17 @@ class MeasureTest {
         assertEquals(listOf(7), shown)
     }
 
+    @Test fun `smooth motion selalu mendapat dua frame di sekitar waktunya`() {
+        val released = mutableListOf<Int>(); val shown = mutableListOf<Int>()
+        val p = FramePicker { i, show -> released += i; if (show) shown += i }.apply { pairs = true }
+        var next = 0
+        fun at(us: Long): List<Int> { while (!p.settle(us)) if (next < 20) { p.offer(next, next * 100L); next++ } else p.end(); return shown.takeLast(2) }
+        assertEquals(listOf(0, 1), at(0)); assertEquals(listOf(0, 1), at(99)); assertEquals("Frame yang sudah tampil tidak diulang", listOf(0, 1), shown)
+        assertEquals(listOf(1, 2), at(100)); assertEquals(100L, p.shownUs); assertEquals(listOf(7, 8), at(750)); assertEquals(700L, p.shownUs)
+        assertEquals("Di ujung video frame terakhir ditahan", listOf(18, 19), at(1850)); assertEquals(19, at(1900).last()); assertEquals(19, at(9000).last())
+        assertEquals("Setiap buffer dikembalikan tepat satu kali", (0 until 20).toList(), released); assertEquals(listOf(0, 1, 2, 7, 8, 18, 19), shown)
+    }
+
     @Test fun `frame yang selesai lewat jadwal dihitung terlambat satu kali`() {
         val p = Pace(1_000, 4, 10) // satu frame setiap 100 milidetik
         val ms = 1_000_000L
@@ -102,7 +113,7 @@ class MeasureTest {
     /** GPU Mali menolak nama yang dipakai dua kali dalam satu fungsi, termasuk nama di dalam for. Compiler lain meloloskannya. */
     @Test fun `tidak ada nama yang dipakai dua kali di satu fungsi shader`() {
         val name = Regex("""\b(?:int|float|bool|[ib]?vec[234]|mat[234])\s+(\w+)\s*(?=[=;,)])""")
-        for ((label, source) in listOf("vertex" to VERTEX, "gambar" to layerShader(false), "video" to layerShader(true), "pola" to TEST_PATTERN)) {
+        for ((label, source) in listOf("vertex" to VERTEX, "gambar" to layerShader(false), "video" to layerShader(true), "efek gambar" to layerShader(false, true), "efek video" to layerShader(true, true), "pola" to TEST_PATTERN, "pasangan" to PAIR, "arah" to SEARCH, "antara" to BETWEEN, "antara vertex" to BETWEEN_VERTEX)) {
             // Setiap fungsi ditutup kurung kurawal di awal baris.
             for (body in source.split("\n}")) {
                 val names = name.findAll(body.lines().filterNot { it.startsWith("uniform") || it.startsWith("in ") || it.startsWith("out ") }.joinToString("\n")).map { it.groupValues[1] }.toList()

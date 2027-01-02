@@ -29,6 +29,7 @@ class LandscapeTest : Shots() {
     @Test fun panel() {
         val s = reels(); s.pick("Beach morning"); s.panel = Panel.TEXT; shot("53-landscape-teks")
         s.seek(seconds(0.8)); s.keyGroup = PropGroup.POSITION; s.panel = Panel.KEYFRAME; shot("54-landscape-keyframe")
+        s.panel = Panel.MOTION; shot("63-landscape-animasi"); s.panel = Panel.TILT; shot("64-landscape-miring"); s.pick("Morning beach"); s.panel = Panel.FILTER; shot("65-landscape-filter")
         s.clearSelection(); s.panel = Panel.LAYERS; shot("55-landscape-layer"); s.panel = Panel.IMPORT; shot("56-landscape-impor")
     }
     @Test fun `isian dan editan tetap ada saat HP diputar`() {

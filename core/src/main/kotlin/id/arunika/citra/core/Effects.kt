@@ -1,5 +1,6 @@
 package id.arunika.citra.core
 
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sin
 
@@ -14,14 +15,15 @@ fun Layer.withEffect(type: EffectType, effect: Effect?): Layer = copy(
 /** Detik untuk efek yang bergerak. Dihitung dari awal isi aslinya, bukan dari awal klip, supaya gerakannya tetap bersambung saat klip dipotong. */
 val DrawItem.clock: Double get() = (layer.sourceIn * 100.0 / layer.speedPercent + local) / SECOND
 
-/** Geseran gambar karena efek shake. [x] dan [y] dalam bagian dari ukuran layernya, dan [zoom] menutup tepi yang akan terbuka. */
+/** Gerakan gambar karena efek shake dan pulse. [x] dan [y] dalam bagian dari ukuran layernya, dan [zoom] menutup tepi yang akan terbuka. */
 class Shake(val x: Float, val y: Float, val turn: Float, val zoom: Float)
 
 fun DrawItem.shake(): Shake? {
-    val e = effect(EffectType.SHAKE) ?: return null
     // Dihitung dari waktu, bukan dari nomor frame, supaya preview dan export dengan fps berbeda bergoyang sama.
+    val beat = effect(EffectType.PULSE)?.let { e -> (clock * e.speed * 2).let { exp(-5 * (it - floor(it))) }.toFloat() * e.amount * 0.3f }
+    val e = effect(EffectType.SHAKE) ?: return beat?.let { Shake(0f, 0f, 0f, 1 + it) }
     val t = clock * e.speed * 9
-    return Shake(wander(1, t) * e.amount * 0.06f, wander(2, t) * e.amount * 0.06f, wander(3, t) * e.amount * 2f, 1 + e.amount * 0.2f)
+    return Shake(wander(1, t) * e.amount * 0.06f, wander(2, t) * e.amount * 0.06f, wander(3, t) * e.amount * 2f, 1 + e.amount * 0.2f + (beat ?: 0f))
 }
 
 /** Angka acak -1 sampai 1 yang berubah halus mengikuti [t]. Selalu sama untuk [seed] dan waktu yang sama. */

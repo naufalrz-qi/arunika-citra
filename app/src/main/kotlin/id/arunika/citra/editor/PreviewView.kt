@@ -31,8 +31,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import id.arunika.citra.EditorState
+import id.arunika.citra.Panel
 import id.arunika.citra.core.DrawItem
 import id.arunika.citra.core.LayerType
 import id.arunika.citra.core.Prop
@@ -52,6 +53,7 @@ import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.setValue
 import id.arunika.citra.core.valueAt
+import id.arunika.citra.core.withCorner
 import id.arunika.citra.engine.Player
 import id.arunika.citra.engine.smallSize
 import id.arunika.citra.render.Renderer
@@ -99,6 +101,22 @@ fun PreviewView(s: EditorState, renderer: Renderer, player: Player, modifier: Mo
                     val canvas = size.toSize()
                     val id = s.selected?.takeIf { it.isVisual && s.playheadOnSelected && it.type != LayerType.ADJUSTMENT }?.id
                     val from = id?.let { s.comp.find(it) }
+                    if (from != null && s.panel == Panel.TILT && !from.locked) {
+                        val b = s.project.itemOf(s.compId, id, s.shown)?.let { renderer.box(it, canvas) }
+                        val i = b?.let { (0..3).minByOrNull { i -> b.corner(i, canvas)?.let { (it - down.position).getDistance() } ?: Float.MAX_VALUE } }
+                        if (i != null && ((b.corner(i, canvas) ?: Offset.Infinite) - down.position).getDistance() < 28.dp.toPx()) {
+                            // Selisih jari dan sudutnya dipertahankan, supaya sudutnya tidak melompat saat disentuh.
+                            val gap = b.corner(i, canvas)!! - down.position
+                            do {
+                                val e = awaitPointerEvent()
+                                val at = b.inside(e.changes[0].position + gap, canvas, bent = false)
+                                if (at != null && e.changes[0].positionChanged()) s.liveSelected { it.withCorner(i, at.x / b.w - (i % 2 - 0.5f), at.y / b.h - (i / 2 - 0.5f)) }
+                                e.changes.forEach { it.consume() }
+                            } while (e.changes.any { it.pressed })
+                            s.done()
+                            return@awaitEachGesture
+                        }
+                    }
                     val times = PropGroup.entries.associateWith(s::keyTime)
                     fun time(prop: Prop) = times.getValue(prop.group)
                     var pan = Offset.Zero
@@ -132,7 +150,7 @@ fun PreviewView(s: EditorState, renderer: Renderer, player: Player, modifier: Mo
                     guideX = false; guideY = false
                     if (moved) s.done() else {
                         val hit = s.project.itemsAt(s.compId, s.shown).lastOrNull {
-                            it.layer.type != LayerType.ADJUSTMENT && renderer.box(it, canvas).contains(down.position, 8.dp.toPx())
+                            it.layer.type != LayerType.ADJUSTMENT && renderer.box(it, canvas).contains(down.position, canvas, 8.dp.toPx())
                         }
                         if (hit != null) s.select(hit.layer.id) else if (!s.multiSelect) s.clearSelection()
                     }
@@ -144,13 +162,11 @@ fun PreviewView(s: EditorState, renderer: Renderer, player: Player, modifier: Mo
             val item: DrawItem = s.project.itemOf(s.compId, id, s.shown) ?: continue
             if (!item.layer.isVisual || item.layer.type == LayerType.ADJUSTMENT) continue
             val b = renderer.box(item, size)
-            withTransform({ translate(b.cx, b.cy); rotate(b.rotation, Offset.Zero) }) {
-                val pad = 2.dp.toPx()
-                val at = Offset(-b.w / 2 - pad, -b.h / 2 - pad)
-                val area = Size(b.w + pad * 2, b.h + pad * 2)
-                drawRect(Color.Black.copy(alpha = 0.5f), at, area, style = Stroke(3.5.dp.toPx()))
-                drawRect(Citra.Bright, at, area, style = Stroke(1.5.dp.toPx()))
-            }
+            val corners = (0..3).map { b.corner(it, size, 2.dp.toPx()) ?: return@Canvas }
+            val frame = Path().apply { corners[0].let { moveTo(it.x, it.y) }; for (i in listOf(1, 3, 2)) lineTo(corners[i].x, corners[i].y); close() }
+            drawPath(frame, Color.Black.copy(alpha = 0.5f), style = Stroke(3.5.dp.toPx()))
+            drawPath(frame, Citra.Bright, style = Stroke(1.5.dp.toPx()))
+            if (s.panel == Panel.TILT && !item.layer.locked) for (c in corners) { drawCircle(Color.Black.copy(alpha = 0.5f), 10.dp.toPx(), c); drawCircle(Citra.Sun, 8.dp.toPx(), c) }
         }
         val line = 1.dp.toPx()
         if (guideX) drawLine(Citra.Sun, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), line)

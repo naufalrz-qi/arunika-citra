@@ -20,14 +20,14 @@ fun everything(id: String = "semua"): Project {
     val keys = Prop.entries.flatMapIndexed { i, p ->
         listOf(Keyframe(p, i.toLong(), 0.1f * i, Curve.Hold), Keyframe(p, S, -0.3f, Curve.Bezier(0.1f, -1.7f, 0.9f, 2.4f)), Keyframe(p, 2 * S, 0f))
     }
-    val looks = Adjustment(1.5f, -2.5f, 3.25f, -4f, 179.9f, ColorBand.entries.associateWith { BandShift(it.center / 3, -100f, 0.1f) })
+    val looks = Adjustment(1.5f, -2.5f, 3.25f, -4f, 179.9f, ColorBand.entries.associateWith { BandShift(it.center / 3, -100f, 0.1f) }, Filter.CINEMA, 0.35f)
     val inner = Composition(
         "dalam", "Dalam", layers = MaskShape.entries.map { layer("mask$it", LayerType.IMAGE).copy(mediaId = "gambar", mask = Mask(it, "teks", 0.2f, true, 0.3f, 0.4f, 0.55f, 0.66f, 12f)) },
     )
     val root = Composition(
         "utama", "Utama",
         mainTrack = listOf(
-            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, sceneMarks = true, lyricMarks = true, captionOf = "musik", chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
+            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, sceneMarks = true, lyricMarks = true, captionOf = "musik", chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks, tiltX = 12.5f, tiltY = -40f, corners = listOf(0.1f, 0f, -0.1f, 0.2f, 0f, 0f, 0.3f, -0.2f), smooth = Smooth.FLOW),
             layer("gambar", LayerType.IMAGE).copy(mediaId = "gambar", keyframes = keys),
             layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
         ),
@@ -36,7 +36,8 @@ fun everything(id: String = "semua"): Project {
             layer("warna", LayerType.ADJUSTMENT).copy(adjustment = looks, effects = EffectType.entries.mapIndexed { i, e -> Effect(e, 0.1f * i, 0.25f) }),
             layer("garis", LayerType.LINE).copy(shape = ShapeStyle(ShapeKind.LINE, null, 0x00ABCDEF, 0.01f)),
         ) + ShapeKind.entries.map { layer("bentuk$it", LayerType.SHAPE).copy(shape = ShapeStyle(it, 0x80102030, 0xFF000001, 0.5f)) } +
-            TextAlign.entries.map { layer("teks$it", LayerType.TEXT).copy(text = TextStyle("Halo \"dunia\" \\ 🎬\n", "f1", 0.07f, 0xCC112233, it, 0.01f, 0x00000000, true, true, true)) },
+            TextAlign.entries.map { layer("teks$it", LayerType.TEXT).copy(text = TextStyle("Halo \"dunia\" \\ 🎬\n", "f1", 0.07f, 0xCC112233, it, 0.01f, 0x00000000, true, true, true, 0.1f, 0.4f, 0f, 0xFF00FFFF, 0x80000000)) } +
+            MotionType.entries.map { layer("animasi$it", LayerType.TEXT).copy(text = TextStyle("x"), animIn = Motion(it), animOut = Motion(it, 7, Curve.Bezier(0.3f, 0f, 1f, 1.2f), Direction.RIGHT)) },
         transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S, curve = Curve.Bezier(0.2f, -0.4f, 0.7f, 1.3f)), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)) +
             TransitionType.entries.drop(3).map { Transition("x", "y", it, 3, 0.9f, 0.7f, direction = Direction.entries[it.ordinal % 4]) },
         markers = listOf(Marker("m1", 3 * S, "Ketukan 1"), Marker("m2", 4 * S, "", 0xFF9C86E0)),
@@ -51,8 +52,18 @@ fun everything(id: String = "semua"): Project {
     )
 }
 
+/** Isi yang sama tanpa hal yang baru ada di versi 6. */
+private fun Project.asVersion5() = copy(compositions = compositions.map { c ->
+    c.copy(layers = c.layers.filterNot { it.id.startsWith("animasi") }, transitions = c.transitions.filter { it.type <= TransitionType.ZOOM_BLUR }).mapLayers { l ->
+        l.copy(
+            tiltX = 0f, tiltY = 0f, corners = emptyList(), smooth = Smooth.OFF, keyframes = l.keyframes.filter { it.prop <= Prop.HUE }, effects = l.effects.filter { it.type <= EffectType.VIGNETTE },
+            adjustment = l.adjustment.copy(filter = null, filterAmount = 1f), text = l.text?.copy(spacing = 0f, shadow = 0f, shadowShift = 0.3f, shadowColor = 0xFF000000, background = null),
+        )
+    }
+})
+
 /** Isi yang sama tanpa hal yang baru ada di versi 5. */
-private fun Project.asVersion4() = copy(media = media.map { it.copy(lyrics = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(lyricMarks = false, captionOf = null) } })
+private fun Project.asVersion4() = asVersion5().run { copy(media = media.map { it.copy(lyrics = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(lyricMarks = false, captionOf = null) } }) }
 
 /** Isi yang sama tanpa hal yang baru ada di versi 4. */
 private fun Project.asVersion3() = asVersion4().run { copy(media = media.map { it.copy(scenes = null) }, compositions = compositions.map { c ->
@@ -85,6 +96,7 @@ class ProjectFilesTest {
         assertEquals(Prop.entries.toSet(), all.flatMap { it.keyframes }.map { it.prop }.toSet())
         assertEquals(TransitionType.entries.toSet(), p.root.transitions.map { it.type }.toSet())
         assertEquals(EffectType.entries.toSet(), all.flatMap { it.effects }.map { it.type }.toSet())
+        assertEquals(MotionType.entries.toSet(), all.mapNotNull { it.animIn?.type }.toSet())
     }
 
     @Test fun `hanya izin file yang tidak dipakai proyek mana pun yang dilepas`() {
@@ -121,7 +133,11 @@ class ProjectFilesTest {
     }
 
     @Test fun `file versi 5 yang sudah tersimpan tetap terbaca`() {
-        val text = saved("project-v5.json")
+        assertEquals(everything().asVersion5(), decodeProject(saved("project-v5.json")))
+    }
+
+    @Test fun `file versi 6 yang sudah tersimpan tetap terbaca`() {
+        val text = saved("project-v6.json")
         assertEquals(everything(), decodeProject(text))
         assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
     }
