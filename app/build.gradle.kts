@@ -20,8 +20,8 @@ android {
         applicationId = "id.arunika.citra"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.7.5"
+        versionCode = 17
+        versionName = "0.7.6"
     }
 
     signingConfigs {

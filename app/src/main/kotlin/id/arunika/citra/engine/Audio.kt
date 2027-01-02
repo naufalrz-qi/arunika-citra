@@ -4,6 +4,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import id.arunika.citra.core.BeatFinder
 import id.arunika.citra.core.RATE
 import id.arunika.citra.core.SoundFile
 import id.arunika.citra.core.toMicros
@@ -144,6 +145,19 @@ class AudioSource(from: Long = 0, open: (MediaExtractor) -> Unit) : SoundFile {
             }
         }
         return ByteArray(size) { (top[it] / 128).coerceAtMost(255).toByte() }
+    }
+
+    /** Membaca seluruh file, lalu mengembalikan waktu setiap ketukannya. [alive] seperti di [peaks]. */
+    fun beats(alive: () -> Unit): List<Long> {
+        val finder = BeatFinder(rate)
+        var at = 0L
+        do {
+            alive()
+            // Celah di file dihitung sebagai hening, supaya ketukan setelahnya tidak maju.
+            while (at < from) { finder.add(0f); at++ }
+            for (i in (at - from).toInt() until count) { var v = 0f; for (c in 0 until channels) v += pcm[i * channels + c]; finder.add(v / channels / 32768f); at++ }
+        } while (next())
+        return finder.beats()
     }
 
     override fun release() { runCatching { codec.stop() }; codec.release(); extractor.release() }

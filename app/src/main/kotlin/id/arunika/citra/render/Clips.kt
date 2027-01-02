@@ -133,6 +133,12 @@ internal fun wave(context: Context, m: Media, alive: () -> Unit): ByteArray = ke
     try { source.peaks(PEAKS_PER_SECOND, (m.duration * PEAKS_PER_SECOND / SECOND).toInt() + 1, alive) } finally { source.release() }
 }
 
+/** Waktu setiap ketukan musik di file ini. */
+internal fun beats(context: Context, m: Media, alive: () -> Unit): List<Long> {
+    val source = AudioSource { it.setDataSource(context, Uri.parse(m.uri), null) }
+    try { return source.beats(alive) } finally { source.release() }
+}
+
 /** Puncak suara tertinggi di antara dua waktu sumber, 0 sampai 1. */
 fun loudest(peaks: ByteArray, from: Long, to: Long): Float {
     val a = (from * PEAKS_PER_SECOND / SECOND).toInt().coerceAtLeast(0)

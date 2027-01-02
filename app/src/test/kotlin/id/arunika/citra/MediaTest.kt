@@ -103,6 +103,8 @@ class MediaTest : Shots() {
     override fun before() {
         super.before(); Gallery.gone.clear()
         Robolectric.buildContentProvider(Gallery::class.java).create("galeri.uji")
+        // Daftarnya disimpan sekali baca, dan sisa kerja test sebelumnya bisa sudah membacanya saat masih kosong.
+        ShadowMediaCodecList.reset()
         for (mime in listOf(AVC, AAC)) {
             val format = if (mime == AVC) picture(1920, 1080) else sound()
             val able = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder().setMediaFormat(format).setProfileLevels(arrayOf(MediaCodecInfo.CodecProfileLevel())).apply { if (mime == AVC) setColorFormats(intArrayOf(1)) }.build()
@@ -178,6 +180,31 @@ class MediaTest : Shots() {
         ShadowMediaMetadataRetriever.reset(); val again = reopened(); again.open(again.projects.first { it.id == project }); until("dibaca lagi") { !again.readingMedia }
         assertEquals(emptyList<Media>(), again.editor!!.project.missingMedia())
         assertEquals(setOf(a.uri, b.uri), again.assets.strips.keys.toSet()); assertEquals(setOf(a.uri, c.uri), again.assets.waves.keys.toSet()); assertEquals(1080, again.assets.bitmaps[b.uri]!!.width)
+    }
+
+    /** Ketukan pendek 120 kali per menit, mulai detik 0,3. */
+    private fun clicks(seconds: Int): ByteArray = ByteBuffer.allocate(seconds * 16000).order(ByteOrder.nativeOrder()).apply {
+        for (i in 0 until seconds * 8000) { val t = (i / 8000.0 - 0.3).let { if (it < 0) 9.0 else it % 0.5 }; putShort((sin(2 * PI * 180 * t) * 24000 * kotlin.math.exp(-t * 30)).toInt().toShort()) }
+    }.array()
+
+    @Test fun `ketukan musik ditandai dan potongan dipindah ke sana`() {
+        app.create(newProject("Ketukan", 1080, 1920, 30)); choose("Video", film("satu.mp4", 20, 0, "contoh:pantai"), film("dua.mp4", 20, 0, "contoh:kota"), film("tiga.mp4", 20, 0, "contoh:kopi")); until("semua masuk") { s.panel == null }; s.seek(0)
+        val music = uri("lagu.m4a"); ShadowMediaExtractor.addTrack(source(music), sound(seconds = 30.0), clicks(30)); choose("Music", music)
+        // Potongannya sengaja tidak pas.
+        for (l in s.comp.mainTrack) s.run { it.trimEnd(s.compId, l.id, seconds(-16.6)) }
+        val song = s.comp.layers.single(); val steps = s.history.past.size; s.select(song.id); ui.waitForIdle(); tap("Beats"); until("ketukan ditemukan") { s.selected?.beatStep == 2 }; ui.waitForIdle()
+        val marks = s.project.marksOf(s.selected!!); assertEquals(60.0, marks.size.toDouble(), 1.0); assertEquals(0.3, marks[0].toDouble() / SECOND, 0.034); assertEquals(0.5, (marks[10] - marks[0]) / 10.0 / SECOND, 0.004)
+        ui.onNodeWithText("About 120 beats per minute", substring = true).assertExists(); shot("96-ketukan"); assertEquals("Satu langkah undo", steps + 1, s.history.past.size)
+        ui.onNodeWithText("Move cuts to the beat").performScrollTo(); tap("Move cuts to the beat"); assertEquals("Moved 2 cuts to the beat.", s.message)
+        for (l in s.comp.mainTrack.take(2)) assertTrue(s.comp.endOf(l.id, 30) in s.project.marksOf(s.selected!!))
+        s.panel = null; s.message = null; shot("97-ketukan-timeline"); s.undo(); s.undo(); assertEquals(0, s.selected!!.beatStep); assertEquals("Ketukannya tetap dikenal", 60, s.project.media.last().beats!!.size)
+        tap("Beats"); tap("Every 4"); shot("98-ketukan-jarang"); assertEquals(8, s.selected!!.beatStep); assertEquals(2.0, s.project.marksOf(s.selected!!).let { it[1] - it[0] }.toDouble() / SECOND, 0.04)
+    }
+
+    @Test fun `suara tanpa ketukan dijelaskan`() {
+        app.create(newProject("Bicara", 1080, 1920, 30)); val voice = uri("suara.m4a"); ShadowMediaExtractor.addTrack(source(voice), sound(seconds = 10.0), tone(10)); choose("Music", voice)
+        s.select(s.comp.layers.single().id); ui.waitForIdle(); tap("Beats"); until("selesai dicari") { s.project.media.single().beats != null }; ui.waitForIdle()
+        ui.onNodeWithText("No steady beat was found", substring = true).assertExists(); assertEquals(0, s.selected!!.beatStep)
     }
 
     @Test fun `proxy yang sudah ada dipakai lagi, dan bisa dihapus dari Settings`() {

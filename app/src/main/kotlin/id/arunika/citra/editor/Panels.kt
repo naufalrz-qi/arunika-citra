@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,6 +105,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                         Panel.KEYFRAME -> KeyframePanel(s, l)
                         Panel.COLOR -> ColorPanel(s, l)
                         Panel.EFFECTS -> EffectsPanel(s, l)
+                        Panel.BEATS -> BeatsPanel(app, s, l)
                         Panel.MASK -> MaskPanel(s, l)
                         Panel.CHROMA -> ChromaPanel(s, l)
                         Panel.RELINK -> RelinkPanel(app, s, l)
@@ -127,6 +129,7 @@ private fun title(p: Panel) = when (p) {
     Panel.KEYFRAME -> "Keyframe"
     Panel.COLOR -> "Color"
     Panel.EFFECTS -> "Effects"
+    Panel.BEATS -> "Beats"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
     Panel.LAYERS -> "Layers"
@@ -318,6 +321,31 @@ private fun AudioPanel(s: EditorState, l: Layer) {
     fun ticks(v: Float) = roundToFrame(seconds(v.toDouble()), s.project.fps)
     NumberRow("Fade in", l.fadeIn.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeIn = ticks(v)) } }, onDone = { s.done() })
     NumberRow("Fade out", l.fadeOut.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeOut = ticks(v)) } }, onDone = { s.done() })
+}
+
+/** Jarak antar tanda, dalam setengah ketukan. */
+private val BEAT_STEPS = listOf("Off" to 0, "Half" to 1, "Every beat" to 2, "Every 2" to 4, "Every 4" to 8)
+
+@Composable
+private fun BeatsPanel(app: AppModel, s: EditorState, l: Layer) {
+    val m = s.project.media(l.mediaId) ?: return
+    val beats = m.beats
+    if (m.missing) return Note("This sound's file is missing. Choose it again first.")
+    if (beats == null) {
+        LaunchedEffect(m.id, app.listening == null) { app.findBeats(m, l.id) }
+        return Note("Listening for the beat…")
+    }
+    if (beats.size < 2) return Note("No steady beat was found in this sound. You can still add markers by hand with the flag button.")
+    ChoiceRow { for ((name, step) in BEAT_STEPS) Choice(name, l.beatStep == step) { s.editSelected { it.copy(beatStep = step, beatShift = 0) } } }
+    if (l.beatStep > 0) {
+        if (l.beatStep > 1) NumberRow(
+            "Shift", l.beatShift.mod(l.beatStep) / 2f, 0f..(l.beatStep - 1) / 2f, if (l.beatShift.mod(l.beatStep) == 2) " beat" else " beats", 1,
+            onChange = { v -> s.liveSelected { it.copy(beatShift = (v * 2).roundToInt()) } }, onDone = { s.done() },
+        )
+        ChoiceRow(Modifier.padding(top = 4.dp)) { Act("Move cuts to the beat", icon = Icons.Beat, enabled = s.comp.mainTrack.size > 1) { s.runEdit { it.cutsToBeats(s.compId, l.id) } } }
+    }
+    val bpm = 60.0 * SECOND * (beats.size - 1) / (beats.last() - beats.first())
+    Note("About ${bpm.roundToInt()} beats per minute. Clips and edges you drag snap to the marks.")
 }
 
 @Composable

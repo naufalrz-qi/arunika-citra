@@ -17,6 +17,7 @@ import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.ProjectFiles
+import id.arunika.citra.core.change
 import id.arunika.citra.core.toMicros
 import id.arunika.citra.core.unusedUris
 import id.arunika.citra.engine.Export
@@ -28,6 +29,7 @@ import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
 import id.arunika.citra.render.Renderer
 import id.arunika.citra.render.THUMB_SIDE
+import id.arunika.citra.render.beats
 import id.arunika.citra.render.checkThere
 import id.arunika.citra.render.clipCache
 import id.arunika.citra.render.needsProxy
@@ -255,6 +257,31 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             for (m in list) if (m.type == MediaType.VIDEO && m.uri !in assets.strips) make("pictures", m) { assets.strip(phone, m, it) }?.let { assets.strips[m.uri] = it }
             for (m in list) if (m.hasAudio && m.uri !in assets.waves) make("a waveform", m) { wave(phone, m, it) }?.let { assets.waves[m.uri] = it }
+        }
+    }
+
+    /** Media yang ketukannya sedang dicari. */
+    var listening by mutableStateOf<String?>(null)
+        private set
+
+    /** Mencari ketukan di file [m], lalu menandainya di klip [layerId]. */
+    fun findBeats(m: Media, layerId: String) {
+        val open = editor ?: return
+        if (listening != null) return
+        listening = m.id
+        val comp = open.compId
+        viewModelScope.launch {
+            val from = SystemClock.elapsedRealtime()
+            val found = withContext(Dispatchers.IO) { runCatching { beats(getApplication(), m) { ensureActive() } } }
+            listening = null
+            found.onSuccess { list ->
+                log("beats", "${list.size} in ${m.id}, ${SystemClock.elapsedRealtime() - from} ms")
+                open.learnBeats(m.uri, list)
+                if (list.isNotEmpty() && open.project.findComposition(comp)?.find(layerId)?.beatStep == 0) open.run { p -> p.change(comp, layerId) { it.copy(beatStep = 2) } }
+            }.onFailure {
+                log("error", "${open.project.id} can't find beats in ${m.id}: $it")
+                open.panel = null; open.message = "“${m.name}” couldn't be read, so its beats are unknown. Try again, or choose the file again."
+            }
         }
     }
 

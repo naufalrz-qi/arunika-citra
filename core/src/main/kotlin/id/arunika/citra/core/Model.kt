@@ -33,6 +33,8 @@ data class Media(
     val height: Int = 0,
     val hasAudio: Boolean = false,
     val missing: Boolean = false,
+    /** Waktu ketukan di dalam file. Null berarti belum pernah dicari, dan kosong berarti tidak ada yang jelas. */
+    val beats: List<Long>? = null,
 )
 
 @Serializable
@@ -171,6 +173,10 @@ data class Layer(
     val row: String = "",
     /** Paling banyak satu dari setiap jenis. */
     val effects: List<Effect> = emptyList(),
+    /** Setiap berapa setengah ketukan diberi tanda: 2 berarti setiap ketukan, dan 0 berarti tidak ditandai. */
+    val beatStep: Int = 0,
+    /** Tanda pertama, dalam setengah ketukan dari ketukan pertama. */
+    val beatShift: Int = 0,
 ) {
     val rowId: String get() = row.ifEmpty { id }
 

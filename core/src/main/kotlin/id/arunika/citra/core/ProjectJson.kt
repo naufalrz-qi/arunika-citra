@@ -26,7 +26,7 @@ import java.time.format.DateTimeParseException
  * Menambah atau mengubah isinya berarti menaikkan SCHEMA_VERSION, dan versi lama tetap harus bisa dibuka.
  */
 
-const val SCHEMA_VERSION = 2
+const val SCHEMA_VERSION = 3
 
 /** Proyek ini ditulis oleh aplikasi yang lebih baru. Filenya tidak boleh diubah. */
 class NewerFormat(val projectName: String?) : Exception("Newer project format")

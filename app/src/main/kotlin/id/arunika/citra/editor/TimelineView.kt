@@ -642,6 +642,18 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
 private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long, waves: Boolean = true, sorted: Boolean = false) {
     val peaks = renderer.assets.waves[media?.uri]?.takeIf { waves && media?.missing == false }
     if (l.type == LayerType.AUDIO && peaks != null) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, peaks, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
+    if (waves && l.beatStep > 0) {
+        val marks = remember(l, media?.beats, s.project.fps) { s.project.marksOf(l) }
+        Canvas(Modifier.fillMaxSize()) {
+            var last = -1f
+            for (t in marks) {
+                val x = scale.x(t - l.start + start) - scale.left(start)
+                // Saat timeline diperkecil, tanda yang terlalu rapat dilewati.
+                if (x < 0 || x > size.width || last >= 0 && x - last < 5.dp.toPx()) continue
+                drawRect(Citra.OnColor, Offset(x - 0.75.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height)); last = x
+            }
+        }
+    }
     if ((l.type != LayerType.VIDEO && l.type != LayerType.IMAGE) || media == null || media.missing) return
     Canvas(Modifier.fillMaxSize()) {
         val aspect = if (media.height == 0) 1f else media.width.toFloat() / media.height

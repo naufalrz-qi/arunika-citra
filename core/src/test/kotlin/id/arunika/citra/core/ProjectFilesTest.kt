@@ -32,7 +32,7 @@ fun everything(id: String = "semua"): Project {
             layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
         ),
         layers = listOf(
-            layer("musik", LayerType.AUDIO).copy(mediaId = "musik", row = "suara"),
+            layer("musik", LayerType.AUDIO).copy(mediaId = "musik", row = "suara", beatStep = 4, beatShift = 3),
             layer("warna", LayerType.ADJUSTMENT).copy(adjustment = looks, effects = EffectType.entries.mapIndexed { i, e -> Effect(e, 0.1f * i, 0.25f) }),
             layer("garis", LayerType.LINE).copy(shape = ShapeStyle(ShapeKind.LINE, null, 0x00ABCDEF, 0.01f)),
         ) + ShapeKind.entries.map { layer("bentuk$it", LayerType.SHAPE).copy(shape = ShapeStyle(it, 0x80102030, 0xFF000001, 0.5f)) } +
@@ -45,14 +45,17 @@ fun everything(id: String = "semua"): Project {
         id, "Semua jenis", 2520, 1080, 25, "utama", listOf(root, inner),
         listOf(
             Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true),
-            Media("gambar", MediaType.IMAGE, "b.png", "content://b"), Media("musik", MediaType.AUDIO, "c.mp3", "content://c", 45 * S, hasAudio = true),
+            Media("gambar", MediaType.IMAGE, "b.png", "content://b"), Media("musik", MediaType.AUDIO, "c.mp3", "content://c", 45 * S, hasAudio = true, beats = listOf(S / 7, S, 2 * S + 1)),
         ),
         listOf(FontFile("f1", "Huruf", "fonts/ab")), layersFollowClips = false, createdAt = 1_798_675_200_000, updatedAt = 1_798_675_200_123,
     )
 }
 
+/** Isi yang sama tanpa hal yang baru ada di versi 3. */
+private fun Project.asVersion2() = copy(media = media.map { it.copy(beats = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(beatStep = 0, beatShift = 0) } })
+
 /** Isi yang sama tanpa hal yang baru ada di versi 2. */
-private fun Project.asVersion1() = copy(compositions = compositions.map { c -> c.copy(transitions = c.transitions.take(3)).mapLayers { it.copy(row = "", effects = emptyList()) } })
+private fun Project.asVersion1() = asVersion2().run { copy(compositions = compositions.map { c -> c.copy(transitions = c.transitions.take(3)).mapLayers { it.copy(row = "", effects = emptyList()) } }) }
 
 class ProjectFilesTest {
     @get:Rule val temp = TemporaryFolder()
@@ -98,7 +101,11 @@ class ProjectFilesTest {
     }
 
     @Test fun `file versi 2 yang sudah tersimpan tetap terbaca`() {
-        val text = saved("project-v2.json")
+        assertEquals(everything().asVersion2(), decodeProject(saved("project-v2.json")))
+    }
+
+    @Test fun `file versi 3 yang sudah tersimpan tetap terbaca`() {
+        val text = saved("project-v3.json")
         assertEquals(everything(), decodeProject(text))
         assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
     }

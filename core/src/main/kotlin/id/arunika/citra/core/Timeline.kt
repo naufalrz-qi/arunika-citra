@@ -296,17 +296,17 @@ fun Project.putMarker(compId: String, marker: Marker): Project = edit(compId) { 
 fun Project.removeMarker(compId: String, id: String): Project =
     edit(compId) { c -> c.copy(markers = c.markers.filterNot { it.id == id }) }
 
-/** Titik yang boleh ditempeli: tepi klip dan layer, marker, awal proyek, dan [extra] (misalnya playhead). */
 /**
- * Titik yang bisa ditempeli saat [exceptId] digeser atau di-trim. Kalau itu klip utama, klip setelahnya dan
+ * Titik yang bisa ditempeli saat [exceptId] digeser atau di-trim: tepi klip dan layer, ketukan musik yang ditandai, marker,
+ * awal proyek, dan [extra] (misalnya playhead). Kalau itu klip utama, klip setelahnya dan
  * layer yang menempel di sana ikut bergeser bersama tepinya, jadi tidak bisa dijadikan patokan.
  */
 fun Project.snapPoints(compId: String, exceptId: String, extra: List<Long> = emptyList()): List<Long> {
     val c = composition(compId)
     val after = c.mainTrack.dropWhile { it.id != exceptId }.drop(1).map { it.id }.toSet()
     val moving = after + exceptId
-    val edges = c.all.filter { it.id !in moving && !(layersFollowClips && it.anchorClipId in after) }.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) }
-    return (edges + c.markers.map { it.time } + extra + 0L).distinct()
+    val still = c.all.filter { it.id !in moving && !(layersFollowClips && it.anchorClipId in after) }
+    return (still.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) + marksOf(it) } + c.markers.map { it.time } + extra + 0L).distinct()
 }
 
 fun snap(t: Long, points: List<Long>, threshold: Long): Long =
