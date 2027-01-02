@@ -16,9 +16,12 @@ import id.arunika.citra.core.Prop
 import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.ShapeKind
 import id.arunika.citra.core.ShapeStyle
+import id.arunika.citra.core.Spot
 import id.arunika.citra.core.TextStyle
 import id.arunika.citra.core.Transition
 import id.arunika.citra.core.TransitionType
+import kotlin.math.cos
+import kotlin.math.sin
 
 const val TEST_FPS = 30
 const val TEST_FRAMES = 60 * TEST_FPS
@@ -58,6 +61,12 @@ fun testScene(videoPath: String): Project {
         ),
         listOf(Media("clip", MediaType.VIDEO, "clip.mp4", videoPath, long, 1080, 1920, hasAudio = true)),
     )
+}
+
+/** Letak bola di frame ke-[n] video uji, menurut rumus di [TEST_PATTERN]. */
+fun testBall(n: Int): Spot {
+    val t = n.toFloat() / TEST_FPS
+    return Spot(n * (SECOND / TEST_FPS), (4.5f + 3 * sin(t)) / 9, (6 + 3 * cos(t * 0.8f)) / 16, 2.4f / 9, 2.4f / 16)
 }
 
 const val CUT_FRAMES = 20 * TEST_FPS

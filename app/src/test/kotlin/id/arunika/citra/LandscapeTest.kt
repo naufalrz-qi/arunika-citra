@@ -12,6 +12,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import id.arunika.citra.core.PropGroup
 import id.arunika.citra.core.SECOND
+import id.arunika.citra.core.Spot
+import id.arunika.citra.core.Track
 import id.arunika.citra.core.seconds
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -30,6 +32,7 @@ class LandscapeTest : Shots() {
         val s = reels(); s.pick("Beach morning"); s.panel = Panel.TEXT; shot("53-landscape-teks")
         s.seek(seconds(0.8)); s.keyGroup = PropGroup.POSITION; s.panel = Panel.KEYFRAME; shot("54-landscape-keyframe")
         s.panel = Panel.MOTION; shot("63-landscape-animasi"); s.panel = Panel.TILT; shot("64-landscape-miring"); s.pick("Morning beach"); s.panel = Panel.FILTER; shot("65-landscape-filter")
+        s.panel = Panel.TRACK; shot("208-landscape-tracking-kotak"); s.track = Track("s-pantai", List(30) { Spot(3 * SECOND + it * SECOND / 30, 0.4f, 0.4f, 0.2f, 0.12f) }, lost = true); shot("209-landscape-tracking-hasil")
         s.clearSelection(); s.panel = Panel.LAYERS; shot("55-landscape-layer"); s.panel = Panel.IMPORT; shot("56-landscape-impor")
     }
     @Test fun `isian dan editan tetap ada saat HP diputar`() {

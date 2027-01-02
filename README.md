@@ -12,6 +12,7 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Ketukan musik**: ketukan di klip musik dicari otomatis lalu ditandai. Klip yang digeser atau di-trim menempel ke tandanya, dan semua potongan di track utama bisa dipindah ke ketukan terdekat sekaligus
 - **Lirik musik**: kata yang dinyanyikan didengarkan di HP, tanpa internet. Awal setiap baris diberi tanda, dan semua barisnya bisa dijadikan teks sekaligus. Lirik yang benar bisa ditempel, dan waktunya dicocokkan sendiri. Hanya untuk HP 64 bit
 - **Pergantian scene**: potongan di dalam video dicari otomatis lalu ditandai, dan klipnya bisa dipotong di semua tanda sekaligus
+- **Auto tracking**: objek di video ditandai dengan kotak, lalu dicari di setiap frame. Teks, gambar, shape, atau klip lain bisa menempel ke objeknya dan ikut membesar. Kalau objeknya hilang, pencariannya berhenti di sana dan bisa dilanjutkan
 - **Transisi**: 33 jenis, dari dissolve dan wipe sampai zoom dengan motion blur, 3D flip, dan 3D cube. Arah, kekuatan, dan cepat lambatnya bisa diatur
 - **Animasi masuk dan keluar**: 15 jenis untuk semua klip, dan 6 lagi khusus teks yang bergerak huruf demi huruf atau kata demi kata. Durasi, arah, dan cepat lambatnya bisa diatur
 - **Miring 3D dan perspektif bebas**: klip, gambar, teks, dan shape bisa dimiringkan, atau keempat sudutnya ditarik di preview

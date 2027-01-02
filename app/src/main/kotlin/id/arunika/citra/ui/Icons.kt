@@ -58,6 +58,7 @@ object Icons {
     val Open = icon("M4,7 V19 H20 V9 H12 L10,7z M12,12 V16 M10,14 H14")
     val Lyrics = icon("M3,6 H13 M3,11 H11 M3,16 H9 M16,17 V5 L20,8 M16,17 A2.5,2.5 0 1 1 11,17 A2.5,2.5 0 1 1 16,17z")
     val Scenes = icon("M3,6 H9 V18 H3z M12,3 V21 M15,6 H21 V18 H15z")
+    val Track = icon("M12,6.5 a5.5,5.5 0 1,0 0.01,0z M12,3 V6.5 M12,17.5 V21 M3,12 H6.5 M17.5,12 H21", "M12,10.3 a1.7,1.7 0 1,0 0.01,0z")
     val Flag = icon("M6,21 V4 M6,4 H18 L15,8.5 L18,13 H6")
     val Eye = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M12,9.5 a2.5,2.5 0 1,0 0.01,0z")
     val EyeOff = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M5,20 L19,4")

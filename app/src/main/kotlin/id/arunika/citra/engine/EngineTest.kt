@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import id.arunika.citra.BuildConfig
 import id.arunika.citra.core.ExportPreset
 import id.arunika.citra.core.Project
+import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.Smooth
 import id.arunika.citra.core.RATE
 import id.arunika.citra.core.videoNeeds
@@ -33,6 +34,8 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 const val PREVIEW_WIDTH = 540
@@ -116,6 +119,8 @@ class EngineTest(context: Context) {
                 step("Preview, two clips with a transition and 2x speed") { preview(g, surface, cutScene(clip.path), CUT_FRAMES, handler, null) }
                 step("Move the playhead") { scrub(g, handler) }
                 step("Smooth motion") { smooth(g, handler) }
+                step("Auto tracking") { track() }
+                g.idle()
                 step("Export 1080p") { listOf(export()) + memory.line(600) }
                 g.idle()
                 canSave = result.length() > 0
@@ -299,6 +304,21 @@ class EngineTest(context: Context) {
             }
         } finally { video.release(); video.join(); strip.release(); if (smoother.isInitialized()) smoother.value.release() }
         return listOf(verdict(wrong == 0, "$wrong of ${times.size * 2} neighbour frames were wrong$first"), "Optical flow takes ${ms(percentile(times, 0.5))} ms per frame, worst ${ms(times.max())} ms")
+    }
+
+    /** Bolanya diikuti selama 10 detik dengan jalur yang sama seperti di editor, lalu dibandingkan dengan letak yang sebenarnya. */
+    private fun track(): List<String> {
+        val total = 10 * TEST_FPS
+        val m = testScene(clip.path).media.single()
+        val began = System.nanoTime()
+        val t = followObject(app, m, testBall(0), total * (SECOND / TEST_FPS), { stopping }) { progress = it }
+        if (stopping) throw Stopped()
+        val spots = checkNotNull(t) { "The ball was too plain to follow" }.spots
+        val off = spots.map { s -> testBall((s.time.toDouble() * TEST_FPS / SECOND).roundToInt()).let { hypot((s.x - it.x) * m.width, (s.y - it.y) * m.height).toDouble() } }
+        return listOf(
+            verdict(spots.size == total && off.max() <= 16, "${spots.size} of $total frames followed, ${number(off.average())} px off on average, worst ${number(off.max())} px (max 16)"),
+            "Takes ${ms((System.nanoTime() - began) / spots.size)} ms per frame",
+        )
     }
 
     /** Frame yang sama dari preview, yang memakai proxy, dan dari file hasil export. */

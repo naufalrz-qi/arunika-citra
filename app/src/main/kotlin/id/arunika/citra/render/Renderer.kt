@@ -62,6 +62,7 @@ import id.arunika.citra.core.Reveal
 import id.arunika.citra.core.RevealShape
 import id.arunika.citra.core.depthOf
 import id.arunika.citra.core.inverse
+import id.arunika.citra.core.placed
 import id.arunika.citra.core.through
 import id.arunika.citra.core.warp
 import id.arunika.citra.core.ShapeKind
@@ -104,12 +105,8 @@ data class Box(
 
     /** Letak sudut ke-[i] di kanvas: kiri atas, kanan atas, kiri bawah, kanan bawah. Null kalau ada di belakang kamera. */
     fun corner(i: Int, canvas: Size, pad: Float = 0f): Offset? {
-        val x = (i % 2 - 0.5f) * (w + 2 * pad)
-        val y = (i / 2 - 0.5f) * (h + 2 * pad)
-        val m = warp(depthOf(canvas.width, canvas.height))
-        val (u, v) = if (m == null) x to y else through(m, x, y) ?: return null
-        val a = Math.toRadians(rotation.toDouble())
-        return Offset((cx + u * Math.cos(a) - v * Math.sin(a)).toFloat(), (cy + u * Math.sin(a) + v * Math.cos(a)).toFloat())
+        val at = placed(warp(depthOf(canvas.width, canvas.height)), rotation, (i % 2 - 0.5f) * (w + 2 * pad), (i / 2 - 0.5f) * (h + 2 * pad)) ?: return null
+        return Offset(cx + at.first, cy + at.second)
     }
 
     /** Kotaknya setelah digoyang efek shake dan dibesarkan transisi. Bingkai pilihan di preview tidak ikut, supaya tetap bisa dipegang. */

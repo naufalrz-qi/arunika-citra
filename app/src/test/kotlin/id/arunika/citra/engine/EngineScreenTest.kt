@@ -68,6 +68,16 @@ class EngineScreenTest : Shots() {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
+    @Test fun `letak bola untuk tes tracking sama dengan gambarnya`() {
+        for (n in listOf(1, 133, 299)) {
+            val image = pattern(n).asAndroidBitmap(); val ball = testBall(n)
+            fun yellow(x: Float, y: Float) = image.getPixel((x * 1080).toInt(), (y * 1920).toInt()) == 0xFFFFCC66.toInt()
+            for ((dx, dy) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) {
+                assertTrue("frame $n", yellow(ball.x + dx * ball.w * 0.49f, ball.y + dy * ball.h * 0.49f)); assertFalse("frame $n", yellow(ball.x + dx * ball.w * 0.51f, ball.y + dy * ball.h * 0.51f))
+            }
+        }
+    }
+
     /** Adegan uji dengan gambar diam sebagai videonya, dalam RGBA selebar 540. [scale] 2 berarti digambar seukuran export lalu dikecilkan. */
     private fun frame(n: Long, scale: Int, change: (Project) -> Project = { it }): ByteArray {
         val renderer = Renderer(Assets().also { it.bitmaps["x"] = pattern(n.toInt()) })

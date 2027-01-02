@@ -92,7 +92,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                 Panel.LAYERS -> LayersPanel(s)
                 Panel.MARKER -> MarkerPanel(s)
                 else -> if (l != null) {
-                    if (l.locked) Note("This layer is locked. Unlock it in the layer list to edit it.", color = Citra.Alert)
+                    if (l.locked && panel != Panel.TRACK) Note("This layer is locked. Unlock it in the layer list to edit it.", color = Citra.Alert)
                     val animates = panel == Panel.KEYFRAME || l.keyframes.isNotEmpty() && (panel == Panel.TRANSFORM || panel == Panel.TILT || panel == Panel.COLOR || panel == Panel.AUDIO)
                     if (animates && !s.playheadOnSelected) Note("The playhead is outside this layer. Move it inside to edit keyframes.", color = Citra.Alert)
                     when (panel) {
@@ -112,6 +112,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                         Panel.BEATS -> BeatsPanel(app, s, l)
                         Panel.LYRICS -> LyricsPanel(app, s, l)
                         Panel.SCENES -> ScenesPanel(app, s, l)
+                        Panel.TRACK -> TrackPanel(app, s, l)
                         Panel.MASK -> MaskPanel(s, l)
                         Panel.CHROMA -> ChromaPanel(s, l)
                         Panel.RELINK -> RelinkPanel(app, s, l)
@@ -142,6 +143,7 @@ private fun title(p: Panel) = when (p) {
     Panel.BEATS -> "Beats"
     Panel.LYRICS -> "Lyrics"
     Panel.SCENES -> "Scenes"
+    Panel.TRACK -> "Auto tracking"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
     Panel.LAYERS -> "Layers"
@@ -452,6 +454,47 @@ private fun ScenesPanel(app: AppModel, s: EditorState, l: Layer) {
         Act("Split at every scene", icon = Icons.Split, enabled = !l.locked) { s.runEdit { it.splitAtScenes(s.compId, l.id) } }
     }
     Note("${count(found, "scene change")} in this clip. Clips and edges you drag snap to the marks. Slow fades between scenes aren't found.")
+}
+
+@Composable
+private fun TrackPanel(app: AppModel, s: EditorState, l: Layer) {
+    val m = s.project.media(l.mediaId) ?: return
+    if (m.missing) return Note("This video's file is missing. Choose it again first.")
+    if (app.following) {
+        Note("Following the object… ${(app.searched * 100).roundToInt()}%. You can close this panel and keep editing. Playing the preview pauses it.")
+        return ChoiceRow { Act("Stop here") { app.stopFollowing() } }
+    }
+    val track = s.tracked
+    val box = s.marking
+    if (box != null) {
+        Note("Go to a moment where the object is clear, then put the box tightly around it. Drag a corner to resize it.")
+        ChoiceRow {
+            Act("Follow from here", icon = Icons.Track, enabled = s.playheadOnSelected && app.searching == null) { s.playing = false; app.follow(m, l, box.copy(time = l.sourceAt(s.local))) }
+            if (track != null) Act("Cancel") { s.mark = null }
+        }
+        if (!s.playheadOnSelected) Note("The playhead is outside this clip. Move it inside first.", color = Citra.Alert)
+        return
+    }
+    track!!
+    val start = s.comp.startOf(l.id, s.project.fps)
+    val end = start + l.duration(s.project.fps)
+    val until = start + (track.to - l.sourceIn) * 100 / l.speedPercent
+    if (track.spots.size < 2) Note("The object was lost right away. Mark it again at another moment, or choose something with clearer edges.", color = Citra.Alert)
+    else Note("Followed until ${timecode(until.coerceIn(start, end), s.project.fps)}${if (track.lost) ", then the object went out of sight. To continue, mark it again further on." else "."}", color = if (track.lost) Citra.Alert else Citra.Dim)
+    val layers = s.comp.layers.filter { it.id != l.id && it.isVisual && it.type != LayerType.ADJUSTMENT && it.start < end && it.start + it.duration(s.project.fps) > start }
+    if (layers.isNotEmpty()) ChoiceRow { for (x in layers) Choice(x.name, s.follows(x), icon = typeIcon(x.type), enabled = !x.locked) { s.follow(x.id) } }
+    Note(
+        when {
+            layers.isEmpty() -> "Add text, a shape, or another layer over this clip, then come back here to attach it. The result stays until you close this project."
+            layers.any { s.follows(it) } -> "It follows the object now. Drag in the preview to change where it sits."
+            else -> "Tap a layer to make it follow the object, from where it sits now. This replaces its position keyframes."
+        },
+    )
+    ChoiceRow {
+        Choice("Resize with object", s.followSize) { s.followSize(!s.followSize) }
+        Act("Mark again here", enabled = s.playheadOnSelected) { s.mark = track.at(l.sourceAt(s.local)) ?: track.spots.last() }
+        Act("New object") { s.track = null; s.mark = null }
+    }
 }
 
 @Composable

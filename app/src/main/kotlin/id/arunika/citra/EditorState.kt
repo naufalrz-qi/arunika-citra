@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.core.*
 
-enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, MOTION, AUDIO, TEXT, SHAPE, TRANSFORM, TILT, KEYFRAME, COLOR, FILTER, EFFECTS, HD, BEATS, LYRICS, SCENES, MASK, CHROMA, LAYERS, MARKER, RELINK }
+enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, MOTION, AUDIO, TEXT, SHAPE, TRANSFORM, TILT, KEYFRAME, COLOR, FILTER, EFFECTS, HD, BEATS, LYRICS, SCENES, MASK, CHROMA, TRACK, LAYERS, MARKER, RELINK }
 
 /** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
 @Stable
@@ -56,6 +56,16 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     var message by mutableStateOf<String?>(null)
     var clipboard by mutableStateOf<Adjustment?>(null)
+    /** Hasil auto tracking terakhir. Hanya ada selama proyeknya terbuka, karena gerakannya sudah menjadi keyframe di layer yang mengikutinya. */
+    var track by mutableStateOf<Track?>(null)
+    val tracked: Track? get() = track?.takeIf { it.mediaId == selected?.mediaId }
+    /** Kotak yang sedang dipasang di objek. Null selama hasilnya yang terlihat. */
+    var mark by mutableStateOf<Spot?>(null)
+    val marking: Spot? get() = mark ?: if (tracked == null) project.media(selected?.mediaId)?.middle() else null
+    /** Layer yang terakhir dibuat mengikuti objeknya, dan waktu keyframe yang dibuat untuk itu. */
+    private var follower by mutableStateOf<Pair<String, List<Long>>?>(null)
+    var followSize by mutableStateOf(false)
+        private set
     /** Kemajuan proxy yang sedang dibuat, per media, 0 sampai 1. */
     val proxies = mutableStateMapOf<String, Float>()
 
@@ -132,6 +142,28 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
     fun learn(uri: String, change: (Media) -> Media) {
         history = history.everywhere { p -> p.copy(media = p.media.map { if (it.uri == uri) change(it) else it }) }
     }
+
+    fun follows(l: Layer): Boolean = tracked != null && follower == l.id to l.keyTimes(PropGroup.POSITION)
+
+    /** Layer [id] mengikuti objek yang ditemukan di klip terpilih, dengan jarak seperti yang terlihat sekarang. */
+    fun follow(id: String, before: (Layer) -> Layer = { it }) {
+        val t = tracked ?: return
+        val clip = selected ?: return
+        attempt {
+            history = history.commit(project.change(compId, id, before).attach(compId, clip.id, t, id, now, followSize))
+            settle(); follower = id to comp.find(id)!!.keyTimes(PropGroup.POSITION)
+        }
+    }
+
+    /** Layer yang sudah mengikuti objeknya langsung disesuaikan. */
+    fun followSize(on: Boolean) {
+        followSize = on
+        val l = comp.layers.find { follows(it) } ?: return
+        follow(l.id) { x -> if (on) x else x.copy(scale = x.valueAt(Prop.SCALE, now - x.start), keyframes = x.keyframes.filterNot { it.prop == Prop.SCALE }) }
+    }
+
+    /** Menggeser layer yang mengikuti objek, di sepanjang gerakannya. */
+    fun moveFollower(dx: Float, dy: Float) { val l = comp.layers.find { follows(it) } ?: return; live { p -> p.change(compId, l.id) { it.movedBy(dx, dy) } } }
 
     fun undo() { history = history.undo(); settle() }
     fun redo() { history = history.redo(); settle() }
@@ -249,7 +281,7 @@ fun Layer.supports(p: Panel): Boolean = when (p) {
     Panel.CHROMA, Panel.HD -> type == LayerType.VIDEO || type == LayerType.IMAGE
     Panel.AUDIO -> hasSpeed
     Panel.BEATS, Panel.LYRICS -> type == LayerType.AUDIO
-    Panel.SCENES -> type == LayerType.VIDEO
+    Panel.SCENES, Panel.TRACK -> type == LayerType.VIDEO
     else -> true
 }
 

@@ -21,8 +21,8 @@ android {
         applicationId = "id.arunika.citra"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.8.0"
+        versionCode = 21
+        versionName = "0.8.1"
         // Lirik otomatis hanya untuk HP 64 bit. Di HP 32 bit, bagian lain aplikasi tetap jalan.
         externalNativeBuild { cmake { abiFilters += "arm64-v8a"; arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release") } }
     }

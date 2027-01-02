@@ -51,6 +51,13 @@ fun through(m: FloatArray, x: Float, y: Float): Pair<Float, Float>? {
     return if (w <= 1e-4f) null else (m[0] * x + m[1] * y + m[2]) / w to (m[3] * x + m[4] * y + m[5]) / w
 }
 
+/** Titik yang jaraknya [x] dan [y] dari tengah layer, setelah dimiringkan oleh [m] lalu diputar [rotation] derajat. Null kalau ada di belakang kamera. */
+fun placed(m: FloatArray?, rotation: Float, x: Float, y: Float): Pair<Float, Float>? {
+    val (u, v) = if (m == null) x to y else through(m, x, y) ?: return null
+    val a = Math.toRadians(rotation.toDouble())
+    return (u * cos(a) - v * sin(a)).toFloat() to (u * sin(a) + v * cos(a)).toFloat()
+}
+
 /** Kebalikan dari [m]. Null kalau layernya sedang terlihat tepat dari samping. */
 fun inverse(m: FloatArray): FloatArray? {
     fun minor(r: Int, c: Int): Float {

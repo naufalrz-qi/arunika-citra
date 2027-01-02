@@ -123,7 +123,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
 /** Preview dan pesan di atasnya. */
 @Composable
 private fun Stage(app: AppModel, s: EditorState, modifier: Modifier) = Box(modifier) {
-    PreviewView(s, app.renderer, app.player, Modifier.fillMaxSize())
+    PreviewView(s, app.renderer, app.player, app.following, Modifier.fillMaxSize())
     s.message?.let {
         Text(
             it, Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Citra.Bright, RoundedCornerShape(6.dp)).clickable { s.message = null }
@@ -242,6 +242,7 @@ private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra
             if (s.comp.next(l.id, s.project.fps) != null) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
             if (l.supports(Panel.MOTION)) Tool(Icons.Motion, "Animation") { open(Panel.MOTION) }
             if (l.supports(Panel.SCENES)) Tool(Icons.Scenes, "Scenes") { open(Panel.SCENES) }
+            if (l.supports(Panel.TRACK)) Tool(Icons.Track, "Tracking") { s.mark = null; open(Panel.TRACK) }
             if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
             if (l.type == LayerType.VIDEO && s.project.hasSound(l)) Tool(Icons.Music, "Detach audio") { s.playing = false; s.detachAudio() }
             if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }

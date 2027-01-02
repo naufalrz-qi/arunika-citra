@@ -19,6 +19,7 @@ import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.ProjectFiles
+import id.arunika.citra.core.Spot
 import id.arunika.citra.core.change
 import id.arunika.citra.core.toMicros
 import id.arunika.citra.core.unusedUris
@@ -28,6 +29,7 @@ import id.arunika.citra.engine.Player
 import id.arunika.citra.engine.discardUnfinished
 import id.arunika.citra.engine.findLyrics
 import id.arunika.citra.engine.findScenes
+import id.arunika.citra.engine.followObject
 import id.arunika.citra.engine.makeProxy
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
@@ -63,6 +65,7 @@ enum class Screen { PROJECTS, CREATE, EDITOR, EXPORT, SETTINGS, ENGINE }
 /** Proyek yang ada di HP tetapi tidak bisa dibuka. */
 data class Unreadable(val id: String, val name: String, val newer: Boolean)
 
+private const val MOVES = "object positions"
 private const val SAVE_AFTER = 300L
 /** Sedikit di bawah 1 detik, supaya penulisannya juga selesai sebelum 1 detik. */
 private const val SAVE_AT_MOST = 900L
@@ -265,7 +268,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Media yang ketukan, scene, atau liriknya sedang dicari, dan kemajuannya. */
+    /** Yang sedang dicari di sebuah media, misalnya ketukan atau lirik, dan kemajuannya. */
     var searching by mutableStateOf<String?>(null)
         private set
     var searched by mutableFloatStateOf(0f)
@@ -289,6 +292,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (found.lines.isEmpty()) null else { k -> k.copy(lyricMarks = true) }
     }
 
+    val following: Boolean get() = searching == MOVES
+    @Volatile private var enough = false
+
+    /** Mengikuti objek di dalam kotak [mark] sampai akhir klip [l]. Hasil sebelumnya tetap dipakai sampai waktu [mark]. */
+    fun follow(m: Media, l: Layer, mark: Spot) {
+        enough = false
+        search(m, l.id, MOVES, { followObject(getApplication(), m, mark, l.sourceOut, { enough }, it) }) { found ->
+            if (found == null) message = "That spot is too plain to follow. Put the box around something with clear edges or texture."
+            else {
+                track = track?.takeIf { it.mediaId == m.id }?.then(found) ?: found
+                this.mark = null
+                if (panel != Panel.TRACK) message = "Done following the object. Open Tracking to attach a layer to it."
+            }
+            null
+        }
+    }
+
+    /** Berhenti mengikuti objeknya, dan yang sudah ditemukan tetap dipakai. */
+    fun stopFollowing() { enough = true }
+
     /**
      * Satu pencarian sekali jalan. Berhenti sementara selama preview berjalan, dan batal kalau proyeknya ditutup.
      * [learn] menyimpan hasilnya, lalu mengembalikan cara menandai klipnya, atau null kalau tidak ada yang ditemukan.
@@ -296,7 +319,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun <T> search(m: Media, layerId: String, what: String, find: ((Float) -> Unit) -> T, learn: EditorState.(T) -> ((Layer) -> Layer)?) {
         val open = editor ?: return
         if (searching != null) return
-        searching = m.id; searched = 0f
+        searching = what; searched = 0f
         val comp = open.compId
         viewModelScope.launch {
             val from = SystemClock.elapsedRealtime()

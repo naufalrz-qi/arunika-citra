@@ -586,9 +586,13 @@ private fun TrimHandle(s: EditorState, scale: Scale, l: Layer, at: Long, left: B
 private fun KeyMarks(s: EditorState, scale: Scale, l: Layer, start: Long, length: Long) {
     val editing = s.panel == Panel.KEYFRAME
     val times = if (editing) l.keyTimes(s.keyGroup) else l.keyframes.map { it.time }.distinct()
+    // Gerakan dari auto tracking bisa punya keyframe di setiap frame. Yang terlalu rapat baru terlihat saat timeline-nya diperbesar.
+    val gap = ((if (editing) 8f else 14f) / s.zoom * SECOND).toLong()
+    var last = -gap
     for ((i, t) in times.withIndex()) {
         // Keyframe di luar potongan disembunyikan, dan muncul lagi saat klip dipanjangkan.
-        if (t < 0 || t > length) continue
+        if (t < 0 || t > length || t - last < gap) continue
+        last = t
         val frame = l.keyFrame(t, s.project.fps)
         val on = editing && s.playheadOnSelected && s.local == frame
         val drag = if (!editing || l.locked) Modifier else Modifier.pointerInput(l.id, s.keyGroup, i) {
