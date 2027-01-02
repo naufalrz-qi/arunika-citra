@@ -103,6 +103,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                         Panel.TRANSFORM -> TransformPanel(s, l)
                         Panel.KEYFRAME -> KeyframePanel(s, l)
                         Panel.COLOR -> ColorPanel(s, l)
+                        Panel.EFFECTS -> EffectsPanel(s, l)
                         Panel.MASK -> MaskPanel(s, l)
                         Panel.CHROMA -> ChromaPanel(s, l)
                         Panel.RELINK -> RelinkPanel(app, s, l)
@@ -125,6 +126,7 @@ private fun title(p: Panel) = when (p) {
     Panel.TRANSFORM -> "Transform"
     Panel.KEYFRAME -> "Keyframe"
     Panel.COLOR -> "Color"
+    Panel.EFFECTS -> "Effects"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
     Panel.LAYERS -> "Layers"
@@ -242,24 +244,70 @@ private fun SpeedPanel(s: EditorState, l: Layer) {
     Note("New length: ${shortSeconds(l.duration(s.project.fps))}. The pitch changes too.")
 }
 
+/** Nama, jenis, dan motion blur awalnya. */
+private val TRANSITIONS = listOf(
+    Triple("None", null, 0f), Triple("Crossfade", TransitionType.CROSSFADE, 0f), Triple("Fade to black", TransitionType.FADE_BLACK, 0f), Triple("Slide", TransitionType.SLIDE, 0f),
+    Triple("Shake", TransitionType.SHAKE, 0f), Triple("Glitch", TransitionType.GLITCH, 0f), Triple("Chromatic", TransitionType.CHROMATIC, 0f), Triple("Retro film", TransitionType.FILM, 0f),
+)
+private val ZOOMS = listOf(
+    Triple("Zoom in", TransitionType.ZOOM_IN, 0f), Triple("Zoom out", TransitionType.ZOOM_OUT, 0f),
+    Triple("Zoom in, motion blur", TransitionType.ZOOM_IN, 0.5f), Triple("Zoom out, motion blur", TransitionType.ZOOM_OUT, 0.5f),
+)
+
 @Composable
 private fun TransitionPanel(s: EditorState, l: Layer) {
-    val i = s.comp.mainTrack.indexOfFirst { it.id == l.id }
-    val right = s.comp.mainTrack.getOrNull(i + 1)
-    if (right == null) return Note("This is the last clip, so there is no next clip to blend into.")
+    val right = s.comp.next(l.id, s.project.fps) ?: return Note("No clip follows this one directly, so there is nothing to blend into.")
     val now = s.comp.transitions.find { it.leftId == l.id }
     val max = s.project.maxTransition(l, right)
     val normal = minOf(SECOND / 2, max)
-    ChoiceRow {
-        for ((name, t) in listOf("None" to null, "Crossfade" to TransitionType.CROSSFADE, "Fade to black" to TransitionType.FADE_BLACK, "Slide" to TransitionType.SLIDE)) {
-            Choice(name, now?.type == t) { s.run { it.setTransition(s.compId, l.id, t, now?.duration ?: normal) } }
+    fun live(t: Transition) = s.live { it.setTransition(s.compId, l.id, t.type, t.duration, t.strength, t.blur) }
+    for (presets in listOf(TRANSITIONS, ZOOMS)) ChoiceRow {
+        for ((name, type, blur) in presets) Choice(name, now?.type == type && (now?.blur ?: 0f) > 0f == blur > 0f) {
+            // Yang sudah diatur tetap dipakai selama jenis setelannya sama.
+            s.run { it.setTransition(s.compId, l.id, type, now?.duration ?: normal, now?.takeIf { t -> t.type.zooms == type?.zooms }?.strength ?: 0.5f, blur) }
         }
     }
-    if (now != null) NumberRow(
-        "Duration", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " s", 1,
-        onChange = { v -> s.live { it.setTransition(s.compId, l.id, now.type, seconds(v.toDouble())) } }, onDone = { s.done() },
-    )
+    if (now != null) {
+        NumberRow(
+            "Duration", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " s", 1,
+            onChange = { v -> live(now.copy(duration = seconds(v.toDouble()))) }, onDone = { s.done() },
+        )
+        if (now.type.zooms || now.type.effect != null) NumberRow(
+            if (now.type.zooms) "Zoom" else "Strength", now.strength * 100, 5f..100f, "%", onChange = { v -> live(now.copy(strength = v / 100)) }, onDone = { s.done() },
+        )
+        if (now.type.zooms) NumberRow("Motion blur", now.blur * 100, 0f..100f, "%", onChange = { v -> live(now.copy(blur = v / 100)) }, onDone = { s.done() })
+    }
     Note("Up to ${shortSeconds(max)}, half of the shorter clip. The project length stays the same.")
+}
+
+private val EFFECTS = listOf(
+    EffectType.SHAKE to "Shake", EffectType.CHROMATIC to "Chromatic aberration", EffectType.GLITCH to "Glitch", EffectType.FILM to "Retro film", EffectType.VHS to "VHS",
+    EffectType.ZOOM_BLUR to "Zoom blur", EffectType.PIXELATE to "Pixelate", EffectType.GRAIN to "Grain", EffectType.VIGNETTE to "Vignette",
+)
+private val MOVING = setOf(EffectType.SHAKE, EffectType.GLITCH, EffectType.FILM, EffectType.VHS)
+
+/** Beberapa efek bisa menyala sekaligus, dan setiap efek yang menyala punya setelannya sendiri. */
+@Composable
+private fun EffectsPanel(s: EditorState, l: Layer) {
+    ChoiceRow {
+        for ((type, name) in EFFECTS) {
+            val on = l.effects.any { it.type == type }
+            Choice(name, on) { s.editSelected { it.withEffect(type, if (on) null else Effect(type)) } }
+        }
+    }
+    for ((type, name) in EFFECTS) {
+        val e = l.effects.find { it.type == type } ?: continue
+        fun live(new: Effect) = s.liveSelected { it.withEffect(type, new) }
+        key(type) {
+            Text(name, Modifier.padding(start = 16.dp, top = 6.dp), style = MaterialTheme.typography.labelLarge)
+            NumberRow("Strength", e.amount * 100, 1f..100f, "%", onChange = { v -> live(e.copy(amount = v / 100)) }, onDone = { s.done() })
+            if (type in MOVING) NumberRow("Speed", e.speed * 100, 25f..300f, "%", onChange = { v -> live(e.copy(speed = v / 100)) }, onDone = { s.done() })
+        }
+    }
+    when {
+        l.type == LayerType.ADJUSTMENT -> Note("Changes everything below this layer.")
+        l.effects.isEmpty() -> Note("Tap an effect to turn it on. You can combine several.")
+    }
 }
 
 @Composable
@@ -453,6 +501,7 @@ private fun ChromaPanel(s: EditorState, l: Layer) {
 @Composable
 private fun LayersPanel(s: EditorState) {
     val c = s.comp
+    val rows = c.rows
     fun toggle(id: String, f: (Layer) -> Layer) = s.run { p -> p.edit(s.compId) { k -> k.mapLayers { if (it.id == id) f(it) else it } } }
     @Composable
     fun row(l: Layer, index: Int?) = Row(
@@ -464,13 +513,13 @@ private fun LayersPanel(s: EditorState) {
             Text(if (index == null) "${typeName(l.type)} on main track" else typeName(l.type), style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
         }
         if (index != null) {
-            IconAction(Icons.Up, "Move ${l.name} up", enabled = index < c.layers.lastIndex) { s.run { it.restack(s.compId, l.id, index + 1) } }
+            IconAction(Icons.Up, "Move ${l.name} up", enabled = index < rows.lastIndex) { s.run { it.restack(s.compId, l.id, index + 1) } }
             IconAction(Icons.Down, "Move ${l.name} down", enabled = index > 0) { s.run { it.restack(s.compId, l.id, index - 1) } }
         }
         IconAction(if (l.hidden) Icons.EyeOff else Icons.Eye, if (l.hidden) "Show ${l.name}" else "Hide ${l.name}", tint = if (l.hidden) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(hidden = !it.hidden) } }
         IconAction(if (l.locked) Icons.Lock else Icons.Unlock, if (l.locked) "Unlock ${l.name}" else "Lock ${l.name}", tint = if (l.locked) Citra.Sun else Citra.Bright) { toggle(l.id) { it.copy(locked = !it.locked) } }
     }
-    for (i in c.layers.indices.reversed()) key(c.layers[i].id) { row(c.layers[i], i) }
+    for (i in rows.indices.reversed()) for (l in rows[i]) key(l.id) { row(l, i) }
     for (l in c.mainTrack) key(l.id) { row(l, null) }
     if (c.all.isEmpty()) Note("No layers yet. Add one with Import, Text, or Shape.")
 }

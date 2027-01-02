@@ -7,11 +7,16 @@ uniform vec2 uCanvas;
 uniform vec4 uBox;
 uniform vec2 uTurn;
 uniform float uPad;
+uniform float uGrow;
 uniform mat4 uTex;
 out vec2 vUv;
 out vec2 vLocal;
+out vec2 vAt;
 void main() {
     vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    // Gambar yang tepinya melebar karena motion blur butuh kotak yang lebih besar.
+    c = (c - 0.5) * uGrow + 0.5;
+    vAt = c;
     vec2 p = (c - 0.5) * (uBox.zw + 2.0 * uPad);
     vLocal = p / uBox.zw + 0.5;
     vUv = (uTex * vec4(c, 0.0, 1.0)).xy;
@@ -23,6 +28,9 @@ void main() {
 /**
  * Urutannya sama dengan Renderer: chroma key, warna, mask, lalu opacity. Fungsi shift() dan keyed() adalah salinan
  * Adjustment.shiftColor dan ChromaKey.keep di core. Mask nomor 4 dibaca dari lembar lain yang seukuran dengan lembar tujuan.
+ *
+ * Efek terbagi dua: bend() mengubah tempat gambarnya dibaca, dan look() mengubah warnanya sesudah semua pengaturan warna.
+ * Ukuran polanya dihitung dari tinggi kanvas lewat uArea, supaya preview yang kecil terlihat sama dengan hasil export.
  */
 fun layerShader(video: Boolean) = """#version 300 es
 ${if (video) "#extension GL_OES_EGL_image_external_essl3 : require" else ""}
@@ -46,8 +54,22 @@ uniform float uHue;
 uniform vec3 uBands[8];
 uniform mat3 uColor;
 uniform vec3 uOffset;
+uniform bool uFx;
+uniform mat4 uTex;
+uniform vec2 uArea;
+uniform vec3 uClock;
+uniform vec2 uZoomBlur;
+uniform bool uMirror;
+uniform float uChroma;
+uniform float uGlitch;
+uniform float uFilm;
+uniform float uVhs;
+uniform float uPixel;
+uniform float uGrain;
+uniform float uVignette;
 in vec2 vUv;
 in vec2 vLocal;
+in vec2 vAt;
 out vec4 result;
 
 const float CENTER[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0, 360.0);
@@ -93,14 +115,112 @@ float mask() {
     return uInvert ? 1.0 - inside : inside;
 }
 
+float hash(vec2 p) {
+    vec3 q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+vec4 pick(vec2 at) {
+    if (uMirror) at = 1.0 - abs(1.0 - mod(at, 2.0));
+    vec2 inside = step(vec2(0.0), at) * step(at, vec2(1.0));
+    vec2 uv = (uTex * vec4(at, 0.0, 1.0)).xy;
+    return ${if (video) "texture(uImage, uv)" else "textureGrad(uImage, uv, dFdx(vUv), dFdy(vUv))"} * inside.x * inside.y;
+}
+
+vec4 split(vec2 at, vec2 gap) {
+    if (gap == vec2(0.0)) return pick(at);
+    vec4 red = pick(at + gap);
+    vec4 green = pick(at);
+    vec4 blue = pick(at - gap);
+    return vec4(red.r, green.g, blue.b, max(red.a, max(green.a, blue.a)));
+}
+
+vec4 bend() {
+    vec2 at = vAt;
+    vec2 gap = vec2(0.0);
+    if (uFilm > 0.0) {
+        float frame = floor(uClock.y * 12.0);
+        at += (vec2(hash(vec2(frame, 1.0)), hash(vec2(frame, 2.0))) - 0.5) * 0.012 * uFilm;
+    }
+    if (uVhs > 0.0) {
+        float line = floor(at.y * uArea.y * 240.0);
+        float band = fract(at.y - uClock.z * 0.13);
+        float tear = smoothstep(0.93, 0.97, band) * (1.0 - smoothstep(0.97, 1.0, band));
+        float sway = sin(at.y * 9.0 + uClock.z * 2.3) * 0.004 + (hash(vec2(line, floor(uClock.z * 24.0))) - 0.5) * (0.004 + 0.09 * tear);
+        at.x += sway * uVhs;
+        gap.x += 0.006 * uVhs;
+    }
+    if (uGlitch > 0.0) {
+        float beat = floor(uClock.x * 14.0);
+        float calm = step(hash(vec2(beat, 5.0)), 0.3);
+        float coarse = floor(at.y * uArea.y * (5.0 + 14.0 * hash(vec2(beat, 6.0))));
+        float push = (hash(vec2(coarse, beat)) - 0.5) * step(1.0 - 0.65 * uGlitch, hash(vec2(beat, coarse + 40.0)));
+        float power = uGlitch * (1.0 - 0.85 * calm);
+        at.x += push * 0.5 * power;
+        gap.x += (hash(vec2(beat, 7.0)) - 0.3) * 0.06 * power;
+    }
+    if (uPixel > 0.0) {
+        vec2 cells = max(uArea / (0.004 + 0.06 * uPixel), vec2(1.0));
+        at = (floor(at * cells) + 0.5) / cells;
+    }
+    if (uChroma > 0.0) {
+        float reach = 0.07 * uChroma;
+        gap += (at - 0.5) * reach + vec2(0.1 * reach, 0.0);
+    }
+    if (uZoomBlur.x == uZoomBlur.y) return split(at, gap);
+    // Titik mulainya diacak per piksel, supaya sampelnya tidak terlihat sebagai bayangan berlapis.
+    float offset = hash(gl_FragCoord.xy);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 16; i++) sum += split((at - 0.5) * mix(uZoomBlur.x, uZoomBlur.y, (float(i) + offset) / 16.0) + 0.5, gap);
+    return sum / 16.0;
+}
+
+vec3 look(vec3 c) {
+    vec2 q = vAt * uArea;
+    vec2 dot2 = floor(q * 480.0);
+    if (uVhs > 0.0) {
+        float gray = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(c, vec3(gray), 0.25 * uVhs) * vec3(1.0 + 0.05 * uVhs, 1.0, 1.0 + 0.08 * uVhs);
+        c *= 1.0 - 0.22 * uVhs * (0.5 + 0.5 * sin(q.y * 1508.0));
+        c += (hash(dot2 + floor(uClock.z * 24.0) * 7.0) - 0.5) * 0.14 * uVhs;
+        float roll = fract(vAt.y - uClock.z * 0.13);
+        c += smoothstep(0.93, 0.98, roll) * step(0.75, hash(vec2(floor(q.x * 60.0), dot2.y + floor(uClock.z * 24.0)))) * 0.4 * uVhs;
+    }
+    if (uFilm > 0.0) {
+        float frame = floor(uClock.y * 12.0);
+        float luma = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(c, luma * vec3(1.0, 0.86, 0.64) + vec3(0.05, 0.03, 0.0), 0.85 * uFilm);
+        c = mix(c, (c - 0.5) * 0.85 + 0.53, uFilm);
+        c *= 1.0 + (hash(vec2(frame, 3.0)) - 0.6) * 0.22 * uFilm;
+        for (int i = 0; i < 3; i++) {
+            float live = step(0.45, hash(vec2(floor(frame / 3.0), float(i) + 11.0)));
+            float at = hash(vec2(floor(frame / 5.0), float(i) + 21.0)) + 0.004 * hash(vec2(frame, float(i)));
+            float broken = step(0.25, hash(vec2(floor(q.y * 14.0) + float(i) * 31.0, frame)));
+            c += (1.0 - smoothstep(0.0004, 0.0016, abs(vAt.x - at) * uArea.x)) * live * broken * 0.4 * uFilm;
+        }
+        vec2 cell = floor(q * 5.0);
+        vec2 speck = fract(q * 5.0) - vec2(hash(cell + frame), hash(cell + frame + 50.0)) * 0.6 - 0.2;
+        float size = 0.01 + 0.05 * hash(cell + frame + 90.0);
+        float dust = (1.0 - smoothstep(size * 0.6, size, length(speck * vec2(1.0, 1.0 + hash(cell + 3.0))))) * step(0.9, hash(cell + frame + 130.0));
+        c = mix(c, vec3(step(0.5, hash(cell + frame + 170.0))), dust * 0.8 * uFilm);
+    }
+    float grain = max(uGrain, 0.6 * uFilm);
+    if (grain > 0.0) c += (hash(dot2 + floor(uClock.y * 24.0) * 13.0) - 0.5) * 0.42 * grain * (1.0 - 0.5 * dot(c, vec3(0.333)));
+    float dark = max(uVignette, 0.55 * uFilm);
+    if (dark > 0.0) c *= 1.0 - dark * smoothstep(0.28, 0.78, length(vAt - 0.5));
+    return clamp(c, 0.0, 1.0);
+}
+
 void main() {
-    vec4 c = texture(uImage, vUv);
+    vec4 c = uFx ? bend() : texture(uImage, vUv);
     if (uKeyed && c.a > 0.0) c *= keyed(c.rgb / c.a);
     if (uAdjust && c.a > 0.0) {
         vec3 rgb = clamp(c.rgb / c.a, 0.0, 1.0);
         if (uShift) rgb = shift(rgb);
         c.rgb = clamp(uColor * rgb + uOffset, 0.0, 1.0) * c.a;
     }
+    if (uFx && c.a > 0.0) c.rgb = look(c.rgb / c.a) * c.a;
     if (uMask > 0) c *= mask();
     c.rgb *= 1.0 - uBlack;
     result = c * uAlpha;

@@ -57,6 +57,7 @@ import id.arunika.citra.core.adjustmentAt
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.keep
+import id.arunika.citra.core.shake
 import id.arunika.citra.core.valueAt
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -72,6 +73,12 @@ data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rot
         val x = dx * Math.cos(a) - dy * Math.sin(a)
         val y = dx * Math.sin(a) + dy * Math.cos(a)
         return abs(x) <= w / 2 + slop && abs(y) <= h / 2 + slop
+    }
+
+    /** Kotaknya setelah digoyang efek shake dan dibesarkan transisi. Bingkai pilihan di preview tidak ikut, supaya tetap bisa dipegang. */
+    fun moved(item: DrawItem): Box {
+        val s = item.shake() ?: return if (item.zoom == 1f) this else copy(w = w * item.zoom, h = h * item.zoom)
+        return Box(cx + s.x * w, cy + s.y * h, w * s.zoom * item.zoom, h * s.zoom * item.zoom, rotation + s.turn)
     }
 }
 
@@ -125,7 +132,11 @@ class Renderer(val assets: Assets) {
         return image.asAndroidBitmap()
     }
 
-    /** Menggambar satu frame composition memenuhi [canvas]. */
+    /**
+     * Menggambar satu frame composition memenuhi [canvas].
+     * ponytail: dari semua efek, di sini hanya shake yang digambar. Jalur ini hanya untuk gambar kecil di daftar proyek
+     * dan preview yang mesin videonya belum siap. Yang lain ada di shader.
+     */
     fun DrawScope.drawFrame(p: Project, compId: String, t: Long, canvas: Size = size) =
         drawItems(p, compId, p.itemsAt(compId, t), t, canvas)
 
@@ -171,7 +182,7 @@ class Renderer(val assets: Assets) {
         val alpha = l.valueAt(Prop.OPACITY, item.local) * item.alpha
         if (alpha <= 0f) return
         val adjustment = l.adjustmentAt(item.local)
-        transformed(box(item, canvas)) { b ->
+        transformed(box(item, canvas), item) { b ->
             val bounds = b.inflate((l.shape?.strokeWidth ?: 0f) * canvas.width + (l.text?.strokeWidth ?: 0f) * canvas.height)
             val plain = alpha >= 1f && adjustment.isNeutral && mask == null
             val body: DrawScope.() -> Unit = {
@@ -183,8 +194,10 @@ class Renderer(val assets: Assets) {
         }
     }
 
-    private inline fun DrawScope.transformed(b: Box, crossinline draw: DrawScope.(Rect) -> Unit) = withTransform({
-        translate(b.cx, b.cy); rotate(b.rotation, Offset.Zero)
+    private inline fun DrawScope.transformed(b: Box, item: DrawItem? = null, crossinline draw: DrawScope.(Rect) -> Unit) = withTransform({
+        val m = if (item == null) b else b.moved(item)
+        translate(m.cx, m.cy); rotate(m.rotation, Offset.Zero)
+        if (m.w != b.w && b.w > 0f) scale(m.w / b.w, m.w / b.w, Offset.Zero)
     }) { draw(Rect(-b.w / 2, -b.h / 2, b.w / 2, b.h / 2)) }
 
     private inline fun DrawScope.sheet(bounds: Rect, alpha: Float = 1f, filter: ColorFilter? = null, blend: BlendMode = BlendMode.SrcOver, body: DrawScope.() -> Unit) {

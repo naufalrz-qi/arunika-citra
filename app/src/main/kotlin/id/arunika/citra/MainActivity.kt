@@ -9,7 +9,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
@@ -38,7 +42,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             CitraTheme {
                 Surface(Modifier.fillMaxSize(), color = Citra.Base) {
-                    Surface(Modifier.safeDrawingPadding(), color = Citra.Base) {
+                    // Keyboard sengaja tidak dihitung: layar yang punya kolom ketik mengaturnya sendiri, dan editor mengetik lewat dialog.
+                    Surface(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)), color = Citra.Base) {
                         BackHandler(app.stack.size > 1) { app.back() }
                         // Layar export menutupi yang lain sampai hasilnya dilihat, juga setelah aplikasinya ditutup dan dibuka lagi.
                         when (if (Export.current != null) Screen.EXPORT else app.screen) {

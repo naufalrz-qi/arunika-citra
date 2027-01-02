@@ -29,4 +29,4 @@ fun rejected(block: () -> Unit): String {
 }
 
 fun near(expected: Double, actual: Double, tolerance: Double = 1e-3) = assertEquals(expected, actual, tolerance)
-fun near(expected: Float, actual: Float) = assertTrue("$expected vs $actual", kotlin.math.abs(expected - actual) < 1e-3f)
+fun near(expected: Float, actual: Float, tolerance: Float = 1e-3f) = assertTrue("$expected vs $actual", kotlin.math.abs(expected - actual) < tolerance)

@@ -103,11 +103,12 @@ private val ROW = 36.dp
 private val HANDLE = 22.dp
 /** Track utama sebagai petunjuk saat satu layer sedang diedit. */
 val SLIM = 28.dp
-private const val ON_MAIN = -1
 /** Blok yang diangkat sedikit lebih tinggi. */
 private const val LIFTED = 1.08f
 /** Latar baris, supaya setiap baris tetap terlihat walaupun isinya sedang di luar layar. */
 private val LANE = Color(0xFF1F1F1F)
+/** Baris yang akan dimasuki klip yang sedang dibawa. */
+private val TARGET = Color(0xFF4A4A4A)
 private val MISSING = Color(0xFF6B4040)
 private val RULER_STEPS = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0)
 
@@ -154,8 +155,16 @@ private class Scale(val s: EditorState, val density: Float) {
     fun rest() { side = 0; carried = null; sorting = null }
 }
 
-/** Blok yang sedang dibawa keluar dari barisnya: [down] piksel dari tempat asal, dan akan mulai di [start] kalau dilepas di batas baris [line]. */
-private class Carried(val id: String, val start: Long, val down: Float, val line: Int)
+/** Blok yang sedang dibawa, [down] piksel dari baris asalnya. Kalau dilepas, mulainya di [start]. [to] null berarti tetap di barisnya. */
+private class Carried(val id: String, val start: Long, val down: Float, val to: Target?)
+
+private sealed interface Target {
+    data object Main : Target
+    /** Bergabung ke baris yang sudah ada. */
+    class Join(val row: String) : Target
+    /** Baris baru di batas ke-[line], dihitung menjauh dari track utama. */
+    class Between(val line: Int) : Target
+}
 
 /**
  * Klip [id] di track utama sedang diurutkan. Semua klip menjadi kotak selebar [tile], supaya klip yang panjang pun bisa dibawa
@@ -214,15 +223,20 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
                 if (!c.isMain(shown.id) && c.mainTrack.isNotEmpty()) TrackRow(SLIM) { for (l in c.mainTrack) key(l.id) { Ghost(s, scale, renderer, l) } }
             } else Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.zIndex(if (scale.carried?.id == l.id) 1f else 0f).unlessSorting(scale, 0.3f), LANE) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false); Away(s, scale, l) } }
-                TrackRow(MAIN, lane = Citra.Raised) {
+                val (pictures, sounds) = c.rows.partition { it.first().isVisual }
+                for (row in pictures.asReversed()) key(row.first().rowId) { LayerRow(s, scale, renderer, row) }
+                TrackRow(MAIN, Modifier.zIndex(if (scale.carried == null) 0f else 0.5f), Citra.Raised) {
                     for (l in c.mainTrack) key(l.id) { LayerBlock(s, scale, renderer, l, true) }
                     for ((i, l) in c.mainTrack.withIndex()) c.mainTrack.getOrNull(i + 1)?.let { key(l.id) { TransitionButton(s, scale, l, it, c.endOf(l.id, fps)) } }
                     for (l in c.mainTrack) key(l.id) { Handles(s, scale, l, true) }
                     if (c.mainTrack.isEmpty()) EmptyTrack(scale)
-                    scale.carried?.takeIf { it.line != ON_MAIN }?.let { Box(Modifier.offset(y = ROW * -it.line - 2.5.dp).fillMaxWidth().height(2.dp).background(Citra.Bright)) }
+                    scale.carried?.let { held ->
+                        val line = (held.to as? Target.Between)?.line ?: return@let
+                        val y = if (c.find(held.id)?.isVisual == true) ROW * -line else MAIN + ROW * line
+                        Box(Modifier.offset(y = y - 2.5.dp).fillMaxWidth().height(2.dp).background(Citra.Bright))
+                    }
                 }
-                for (l in c.layers) if (l.type == LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.unlessSorting(scale, 0.3f), LANE) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false); Away(s, scale, l) } }
+                for (row in sounds) key(row.first().rowId) { LayerRow(s, scale, renderer, row) }
                 Spacer(Modifier.height(10.dp))
             }
         }
@@ -234,6 +248,19 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
         Canvas(Modifier.align(Alignment.TopCenter).unlessSorting(scale, 0f).offset(y = HEAD - 1.dp).size(13.dp, 11.dp)) {
             drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height * 0.45f); lineTo(size.width / 2, size.height); lineTo(0f, size.height * 0.45f); close() }, Citra.Sun)
         }
+    }
+}
+
+/** Satu baris layer bebas, berisi satu klip atau lebih. */
+@Composable
+private fun LayerRow(s: EditorState, scale: Scale, renderer: Renderer, row: List<Layer>) {
+    val held = scale.carried
+    val target = (held?.to as? Target.Join)?.row == row.first().rowId
+    TrackRow(ROW, Modifier.zIndex(if (row.any { it.id == held?.id }) 1f else 0f).unlessSorting(scale, 0.3f), if (target) TARGET else LANE) {
+        for (l in row) key(l.id) { LayerBlock(s, scale, renderer, l, false) }
+        for (l in row) s.comp.next(l.id, s.project.fps)?.let { key(l.id) { TransitionButton(s, scale, l, it, it.start) } }
+        for (l in row) key(l.id) { Handles(s, scale, l, false) }
+        Away(s, scale, row)
     }
 }
 
@@ -260,13 +287,23 @@ private fun TrackRow(height: Dp, modifier: Modifier = Modifier, lane: Color = Co
 /** Yang letaknya menurut waktu diredupkan selama klip diurutkan, karena deretan kotaknya tidak menurut waktu. */
 private fun Modifier.unlessSorting(scale: Scale, alpha: Float) = graphicsLayer { if (scale.sorting != null) this.alpha = alpha }
 
-/** Penunjuk di tepi baris kalau layernya ada di luar layar. Ketuk untuk menuju ke sana. */
+/** Penunjuk di tepi baris kalau semua klipnya ada di luar layar: yang terdekat di kiri dan di kanan. Ketuk untuk menuju ke sana. */
 @Composable
-private fun BoxScope.Away(s: EditorState, scale: Scale, l: Layer) {
-    val end = l.start + l.duration(s.project.fps)
-    val edge = 20 * scale.density
-    val side by remember(scale, l.start, end) { derivedStateOf { if (scale.x(end) < edge) -1 else if (scale.x(l.start) > scale.width - edge) 1 else 0 } }
-    if (side == 0 || scale.carried?.id == l.id) return
+private fun BoxScope.Away(s: EditorState, scale: Scale, row: List<Layer>) {
+    val fps = s.project.fps
+    val near by remember(scale, row, fps) { derivedStateOf {
+        val edge = 20 * scale.density
+        val before = row.filter { scale.x(it.start + it.duration(fps)) < edge }
+        val after = row.filter { scale.x(it.start) > scale.width - edge }
+        if (before.size + after.size < row.size) null to null else before.lastOrNull() to after.firstOrNull()
+    } }
+    if (row.any { it.id == scale.carried?.id }) return
+    near.first?.let { Pointer(s, it, -1) }
+    near.second?.let { Pointer(s, it, 1) }
+}
+
+@Composable
+private fun BoxScope.Pointer(s: EditorState, l: Layer, side: Int) {
     Row(
         Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().widthIn(max = 150.dp).clickable { s.playing = false; s.seek(l.start) }
             .semantics { contentDescription = "Go to ${typeName(l.type)} ${l.name}" }.padding(horizontal = 6.dp),
@@ -348,7 +385,7 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
 
     Box(
         Modifier.zIndex(if (lifted) 1f else 0f).span(scale, start, length) { if (main) scale.sorting?.x(l.id, place) else null }
-            .graphicsLayer { if (lifted) { scaleY = LIFTED; shadowElevation = 8.dp.toPx(); translationY = carried?.down ?: 0f } }
+            .graphicsLayer { if (lifted) { scaleY = LIFTED; shadowElevation = 8.dp.toPx(); translationY = carried?.takeIf { it.to != null }?.down ?: 0f } }
             .padding(end = 1.dp).clip(RoundedCornerShape(4.dp)).background(color)
             .alpha(if (l.hidden) 0.45f else 1f)
             .clickable(remember { MutableInteractionSource() }, null) { s.select(l.id) }
@@ -367,9 +404,10 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
                 var left = 0f
                 fun carry() {
                     val now = s.comp.find(l.id) ?: return
-                    val line = if (alone) null else s.project.lineAt(s.comp, now, down.toDp())
                     val finger = grab + scale.time(moved + glided)
-                    if (main && line == null) {
+                    val raw = from + scale.time(moved + glided)
+                    val target = if (alone) null else s.target(now, raw.coerceAtLeast(0), down.toDp(), scale.time(27 * scale.density))
+                    if (main && target == null) {
                         scale.carried = null; s.snapLine = null
                         scale.sorting = Sorting(l.id, tile, left, press + moved)
                         s.live { it.moveClip(s.compId, l.id, ((press + moved - left) / tile).toInt().coerceAtLeast(0)) }
@@ -377,15 +415,14 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
                     }
                     scale.sorting = null
                     val points = s.project.snapPoints(s.compId, l.id, listOf(s.now))
-                    val raw = from + scale.time(moved + glided)
                     val a = snap(raw, points, scale.snapRange)
                     val b = snap(raw + now.duration(fps), points, scale.snapRange)
                     val to = when { a != raw -> a; b != raw + now.duration(fps) -> b - now.duration(fps); else -> raw }
                     s.snapLine = if (a != raw) a else if (to != raw) b else null
-                    // Klip track utama baru berpindah saat dilepas. Selama dibawa, urutannya kembali seperti semula.
-                    s.live { if (main) it else it.moveLayer(s.compId, l.id, to) }
-                    if (line == ON_MAIN) s.snapLine = s.comp.mainTrack.take(s.project.dropIndex(s.compId, l.id, finger)).sumOf { it.duration(fps) }
-                    scale.carried = line?.let { Carried(l.id, to.coerceAtLeast(0), down, it) }
+                    // Klip yang punya tetangga baru berpindah saat dilepas, supaya tetangganya tidak terdorong ke sana kemari selama dibawa.
+                    s.live { p -> if (main || p.composition(s.compId).layers.any { it.rowId == now.rowId && it.id != l.id }) p else p.moveLayer(s.compId, l.id, to) }
+                    if (target == Target.Main) s.snapLine = s.comp.mainTrack.take(s.project.dropIndex(s.compId, l.id, finger)).sumOf { it.duration(fps) }
+                    scale.carried = Carried(l.id, to.coerceAtLeast(0), down, target)
                 }
                 /** Menggulir deretan kotak, sampai kotak pertama atau terakhirnya terlihat utuh. */
                 fun slide(px: Float): Boolean {
@@ -420,12 +457,12 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
                     },
                     onDragEnd = {
                         scale.carried?.let { c ->
-                            val index = s.comp.indexAt(c.line, l.id)
                             s.live { p ->
-                                when {
-                                    c.line == ON_MAIN -> p.toMain(s.compId, l.id, grab + scale.time(moved + glided))
-                                    main -> p.toLayer(s.compId, l.id, c.start, index)
-                                    else -> p.moveLayer(s.compId, l.id, c.start).restack(s.compId, l.id, index)
+                                when (c.to) {
+                                    null -> p.moveLayer(s.compId, l.id, c.start)
+                                    Target.Main -> p.toMain(s.compId, l.id, grab + scale.time(moved + glided))
+                                    is Target.Join -> p.place(s.compId, l.id, c.start, c.to.row)
+                                    is Target.Between -> p.place(s.compId, l.id, c.start, null, p.composition(s.compId).indexAt(c.to.line, l))
                                 }
                             }
                         }
@@ -470,25 +507,31 @@ private fun Handles(s: EditorState, scale: Scale, l: Layer, main: Boolean) {
 }
 
 /**
- * Tujuan blok yang digeser sejauh [down]: batas baris keberapa dihitung dari tepi atas track utama,
- * [ON_MAIN] untuk track utama, atau null kalau tetap di barisnya. Track utama selalu paling bawah.
+ * Tujuan blok yang digeser sejauh [down] dan akan mulai di [start], atau null kalau tetap di barisnya.
+ * Layer bergambar ada di atas track utama, dan suara di bawahnya.
  */
-private fun Project.lineAt(c: Composition, l: Layer, down: Dp): Int? {
-    if (l.locked || l.type == LayerType.AUDIO) return null
-    val rows = c.layers.filter { it.type != LayerType.AUDIO }
-    val at = rows.indexOfFirst { it.id == l.id }
-    val y = down + if (at < 0) MAIN / 2 else ROW * -(at + 0.5f)
+private fun EditorState.target(l: Layer, start: Long, down: Dp, slack: Long): Target? {
+    if (l.locked) return null
+    val rows = comp.rows.filter { it.first().isVisual == l.isVisual }
+    val own = rows.indexOfFirst { row -> row.any { it.id == l.id } }
+    // Jarak jari dari tepi track utama ke arah barisnya.
+    val away = (if (own < 0) MAIN / -2 else ROW * (own + 0.5f)) + if (l.isVisual) -down else down
     // Jari yang sedikit naik saat mengurutkan klip belum berarti ingin memindahkannya ke atas.
-    if (at < 0 && y > -10.dp) return null
-    if (y > 8.dp && fitsMain(l)) return ON_MAIN
-    return (-y / ROW).roundToInt().coerceIn(0, rows.size).takeIf { at < 0 || (it != at && it != at + 1) }
+    if (own < 0 && away < 10.dp) return null
+    if (own >= 0 && l.isVisual && away < (-8).dp && project.fitsMain(l)) return Target.Main
+    if (own >= 0 && abs(away / ROW - own - 0.5f) < 0.6f) return null
+    val place = (away / ROW).coerceIn(0f, rows.size.toFloat())
+    // Di tengah baris berarti bergabung, kalau memang ada tempat. Di dekat batasnya berarti membuat baris baru di sana.
+    val over = rows.getOrNull(place.toInt())
+    if (over != null && place % 1 in 0.2f..0.8f && project.fitsRow(compId, l.id, over.first().rowId, start, slack)) return Target.Join(over.first().rowId)
+    return Target.Between(place.roundToInt()).takeIf { own < 0 || rows[own].size > 1 || (it.line != own && it.line != own + 1) }
 }
 
-/** Batas baris menjadi urutan di daftar layer, yang juga memuat suara. */
-private fun Composition.indexAt(line: Int, id: String): Int {
-    val above = layers.filter { it.type != LayerType.AUDIO }.getOrNull(line)
-    val rest = layers.filter { it.id != id }
-    return if (above == null) rest.size else rest.indexOf(above)
+/** Batas baris ke-[line] menjadi urutan di daftar layer tanpa [l], yang juga memuat jenis baris lainnya. */
+private fun Composition.indexAt(line: Int, l: Layer): Int {
+    val beyond = rows.filter { it.first().isVisual == l.isVisual }.getOrNull(line)?.firstOrNull { it.id != l.id }
+    val rest = layers.filter { it.id != l.id }
+    return if (beyond == null) rest.size else rest.indexOfFirst { it.id == beyond.id }
 }
 
 @Composable

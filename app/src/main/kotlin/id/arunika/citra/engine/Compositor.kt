@@ -10,6 +10,7 @@ import id.arunika.citra.core.Adjustment
 import id.arunika.citra.core.ChromaKey
 import id.arunika.citra.core.ColorBand
 import id.arunika.citra.core.DrawItem
+import id.arunika.citra.core.EffectType
 import id.arunika.citra.core.KEY_REACH
 import id.arunika.citra.core.Layer
 import id.arunika.citra.core.LayerType
@@ -17,7 +18,9 @@ import id.arunika.citra.core.Mask
 import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
+import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.adjustmentAt
+import id.arunika.citra.core.effect
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
 import id.arunika.citra.core.valueAt
@@ -108,8 +111,9 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
 
     private fun layer(p: Project, item: DrawItem, videos: Videos, path: String, inner: Page?, mask: Page?) {
         val l = item.layer
-        val b = renderer.box(item, canvas)
-        if (b.w <= 0f || b.h <= 0f) return
+        val calm = renderer.box(item, canvas)
+        if (calm.w <= 0f || calm.h <= 0f) return
+        val b = calm.moved(item)
         val m = p.media(l.mediaId)
         val source = if (l.type == LayerType.VIDEO && m?.missing == false) videos[path + l.id]?.takeIf { it.filled } else null
         val bitmap = if (m != null && !m.missing) renderer.assets.bitmaps[m.uri] else null
@@ -120,7 +124,7 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
             l.type == LayerType.AUDIO || l.type == LayerType.ADJUSTMENT -> Unit
             else -> {
                 val x = picture(p, item)
-                quad(still, GLES30.GL_TEXTURE_2D, x.texture, SAME, b, item, alpha(item), mask, x.pad * l.valueAt(Prop.SCALE, item.local) / x.scale)
+                quad(still, GLES30.GL_TEXTURE_2D, x.texture, SAME, b, item, alpha(item), mask, x.pad * l.valueAt(Prop.SCALE, item.local) / x.scale * b.w / calm.w)
             }
         }
     }
@@ -130,7 +134,7 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         val page = sheet(opacity)
         if (alpha(item) < 1f || item.layer.mask != null) quad(still, GLES30.GL_TEXTURE_2D, from.texture, FLIP, full, null, 1f)
         val own = item.layer.mask?.let { if (it.shape == MaskShape.LAYER) it else onCanvas(it, renderer.box(item, canvas)) }
-        quad(still, GLES30.GL_TEXTURE_2D, from.texture, FLIP, full, item.copy(layer = item.layer.copy(mask = own)), alpha(item), mask)
+        quad(still, GLES30.GL_TEXTURE_2D, from.texture, FLIP, full.moved(item), item.copy(layer = item.layer.copy(mask = own)), alpha(item), mask)
         free.add(from)
         return page
     }
@@ -198,6 +202,7 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         key(s, item?.layer?.chromaKey)
         mask(s, item?.layer?.mask, b)
         color(s, item?.let { it.layer.adjustmentAt(it.local) })
+        effects(s, item, b.w + 2 * pad, b.h + 2 * pad)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
 
@@ -220,6 +225,27 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         GLES30.glUniform2f(s["uMaskTurn"], cos(angle).toFloat(), sin(angle).toFloat())
         GLES30.glUniform1f(s["uFeather"], (m.feather * min(b.w, b.h) * 0.25f).coerceAtLeast(0.5f))
         GLES30.glUniform1i(s["uInvert"], if (m.inverted) 1 else 0)
+    }
+
+    private fun effects(s: Program, item: DrawItem?, w: Float, h: Float) {
+        fun of(t: EffectType) = item?.effect(t)?.amount ?: 0f
+        fun clock(vararg t: EffectType) = item?.let { i -> (i.local.toDouble() / SECOND * (t.firstNotNullOfOrNull(i::effect)?.speed ?: 1f)).mod(60.0).toFloat() } ?: 0f
+        val on = item != null && (item.blur > 0f || item.mirror || item.effects.any { it.type != EffectType.SHAKE && it.amount > 0f })
+        val blur = if (!on) 0f else maxOf(item!!.blur, of(EffectType.ZOOM_BLUR) * 0.4f)
+        // Tepi gambar yang tidak memenuhi kanvas ikut kabur ke luar kotaknya. Selain itu, yang di luar gambar diisi cerminannya.
+        val soft = item != null && item.blur > 0f && !item.mirror
+        // Zoom paling besar 3 kali, jadi gambar yang paling kecil pun tetap menutup kanvas.
+        GLES30.glUniform1f(s["uGrow"], if (soft) 1 / (1 - blur / 2) else if (item?.mirror == true && item.zoom < 1f) 3.1f else 1f)
+        GLES30.glUniform1i(s["uFx"], if (on) 1 else 0)
+        if (!on) return
+        GLES30.glUniform1i(s["uMirror"], if (soft) 0 else 1)
+        GLES30.glUniform2f(s["uZoomBlur"], 1 - blur / 2, 1 + blur / 2)
+        GLES30.glUniform2f(s["uArea"], w / height, h / height)
+        GLES30.glUniform3f(s["uClock"], clock(EffectType.GLITCH), clock(EffectType.FILM, EffectType.GRAIN), clock(EffectType.VHS))
+        GLES30.glUniform1f(s["uChroma"], of(EffectType.CHROMATIC)); GLES30.glUniform1f(s["uGlitch"], of(EffectType.GLITCH))
+        GLES30.glUniform1f(s["uFilm"], of(EffectType.FILM)); GLES30.glUniform1f(s["uVhs"], of(EffectType.VHS))
+        GLES30.glUniform1f(s["uPixel"], of(EffectType.PIXELATE)); GLES30.glUniform1f(s["uGrain"], of(EffectType.GRAIN))
+        GLES30.glUniform1f(s["uVignette"], of(EffectType.VIGNETTE))
     }
 
     private fun color(s: Program, a: Adjustment?) {

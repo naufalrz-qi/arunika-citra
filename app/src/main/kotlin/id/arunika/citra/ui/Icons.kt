@@ -45,6 +45,7 @@ object Icons {
     val Keyframe = icon("M12,4 L20,12 L12,20 L4,12z")
     val KeyframeOn = icon("M12,4 L20,12 L12,20 L4,12z", "M12,4 L20,12 L12,20 L4,12z")
     val Color = icon("M12,3 a9,9 0 1,0 0.01,0z", "M12,3 a9,9 0 0,1 0,18z")
+    val Effects = icon("M11,5 L13,11 L19,13 L13,15 L11,21 L9,15 L3,13 L9,11z M19,3 V7 M17,5 H21")
     val Mask = icon("M3,5 H21 V19 H3z M12,8 a4,4 0 1,0 0.01,0z")
     val Chroma = icon("M4,20 L13,11 M11,9 L15,13 M12.5,10.5 L16,5 L19,8 L14,12z M17,16 v4 M15,18 h4")
     val Layers = icon("M12,4 L21,9 L12,14 L3,9z M4,13.5 L12,18 L20,13.5")

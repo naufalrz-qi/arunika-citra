@@ -8,10 +8,11 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 - **Video dan musik dari HP**: arah rekaman, durasi, dan suaranya dibaca dari file, lalu gambar kecil dan gelombang suaranya muncul di timeline. File yang hilang ditandai dan bisa diganti
 - **Preview** digambar GPU dengan video dan suara asli, dan gambarnya mengikuti jam suara. Video di atas 720p dibuatkan salinan 540p (proxy) di latar belakang supaya tetap lancar. Proxy bisa dihapus dari Settings
-- **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi, marker, layer bebas, dan snap. Klip bisa digeser dari track utama ke baris layer dan sebaliknya, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
+- **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi (termasuk zoom dengan motion blur), marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna, dengan 5 kurva jadi dan grafik yang bisa digeser
 - **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
 - **Warna**: brightness, contrast, saturation, temperature, hue, HSL untuk 8 kelompok warna, adjustment layer, terapkan ke semua, serta salin dan tempel
+- **Efek**: shake, chromatic aberration, glitch, retro film, VHS, zoom blur, pixelate, grain, dan vignette
 - **Mask**: persegi, elips, garis pembagi, dan mask dari teks atau layer lain
 - **Chroma key** hijau dan biru, dengan toleransi dan kehalusan tepi
 - **Composition**: gabungkan beberapa klip atau layer jadi satu, lalu edit isinya di timeline sendiri

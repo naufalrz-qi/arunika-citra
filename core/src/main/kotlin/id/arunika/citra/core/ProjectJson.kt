@@ -26,7 +26,7 @@ import java.time.format.DateTimeParseException
  * Menambah atau mengubah isinya berarti menaikkan SCHEMA_VERSION, dan versi lama tetap harus bisa dibuka.
  */
 
-const val SCHEMA_VERSION = 1
+const val SCHEMA_VERSION = 2
 
 /** Proyek ini ditulis oleh aplikasi yang lebih baru. Filenya tidak boleh diubah. */
 class NewerFormat(val projectName: String?) : Exception("Newer project format")
@@ -41,7 +41,8 @@ fun decodeProject(text: String): Project {
     val tree = json.parseToJsonElement(text).jsonObject
     val version = requireNotNull(tree["schemaVersion"]) { "No schemaVersion" }.jsonPrimitive.int
     if (version > SCHEMA_VERSION) throw NewerFormat((tree["name"] as? JsonPrimitive)?.contentOrNull)
-    return json.decodeFromJsonElement(Project.serializer(), tree).also { it.requireSound() }
+    // Isi yang belum ada di versi lama memakai nilai bawaannya, dan proyeknya disimpan lagi sebagai versi sekarang.
+    return json.decodeFromJsonElement(Project.serializer(), tree).copy(schemaVersion = SCHEMA_VERSION).also { it.requireSound() }
 }
 
 /** Bentuk JSON yang benar belum tentu bisa dibuka. Yang diperiksa hanya hal yang akan membuat aplikasi crash. */

@@ -155,8 +155,8 @@ fun Thumbnail(renderer: Renderer, p: Project) = Canvas(
 fun TimelineMap(p: Project, modifier: Modifier = Modifier) {
     val c = p.root
     val total = p.duration
-    val rows = c.layers.filter { it.type != LayerType.AUDIO }.asReversed().take(4)
-    val audio = c.layers.filter { it.type == LayerType.AUDIO }.take(1)
+    val rows = c.rows.filter { it.first().isVisual }.asReversed().take(4)
+    val audio = c.rows.filter { !it.first().isVisual }.take(1)
     if (total == 0L) { Text("Timeline is empty", modifier, style = MaterialTheme.typography.bodyMedium, color = Citra.Dim); return }
     Canvas(modifier.fillMaxWidth().height((rows.size * 6 + audio.size * 6 + (if (c.mainTrack.isEmpty()) 0 else 14)).dp).clearAndSetSemantics {}) {
         val gap = 1.5.dp.toPx()
@@ -166,10 +166,10 @@ fun TimelineMap(p: Project, modifier: Modifier = Modifier) {
             val x1 = minOf(c.endOf(id, p.fps), total).toFloat() / total * size.width
             drawRoundRect(Citra.of(type), Offset(x0, y), Size((x1 - x0 - gap).coerceAtLeast(gap), h), CornerRadius(1.dp.toPx()))
         }
-        for (l in rows) { bar(l.id, l.type, 4.dp.toPx()); y += 6.dp.toPx() }
+        for (row in rows) { for (l in row) bar(l.id, l.type, 4.dp.toPx()); y += 6.dp.toPx() }
         for (l in c.mainTrack) bar(l.id, l.type, 12.dp.toPx())
         if (c.mainTrack.isNotEmpty()) y += 14.dp.toPx()
-        for (l in audio) bar(l.id, l.type, 4.dp.toPx())
+        for (l in audio.flatten()) bar(l.id, l.type, 4.dp.toPx())
     }
 }
 

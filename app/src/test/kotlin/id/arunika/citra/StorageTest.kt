@@ -145,7 +145,7 @@ class BrokenFilesTest : Shots() {
         val folder = File(org.robolectric.RuntimeEnvironment.getApplication().filesDir, "projects")
         File(folder, "${good[0].id}/project.json").run { writeText(readText().take(500)) }
         for (name in listOf("project.json", "project.backup.json")) File(folder, "${good[1].id}/$name").writeText("")
-        newer = File(folder, "${good[2].id}/project.json").apply { writeText("""{"schemaVersion":2,"name":"Event recap"}""") }
+        newer = File(folder, "${good[2].id}/project.json").apply { writeText("""{"schemaVersion":99,"name":"Event recap"}""") }
     }
 
     @Test fun `cadangan dibuka dan waktunya terlihat`() {

@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.core.*
 
-enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, MASK, CHROMA, LAYERS, MARKER, RELINK }
+enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, EFFECTS, MASK, CHROMA, LAYERS, MARKER, RELINK }
 
 /** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
 @Stable
@@ -173,7 +173,7 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
         multiSelect = false; selection = setOf(layer.id); panel = openPanel
     }
 
-    /** Semua [files] masuk berurutan mulai dari playhead, dalam satu langkah undo. Di luar track utama, setiap file mendapat barisnya sendiri. */
+    /** Semua [files] masuk berurutan mulai dari playhead, dalam satu langkah undo. */
     fun add(files: List<Media>, main: Boolean) {
         val new = mutableListOf<Layer>()
         run { p ->
@@ -217,7 +217,7 @@ private val Panel?.needsLayer: Boolean get() = when (this) {
 fun Layer.supports(p: Panel): Boolean = when (p) {
     Panel.TRANSFORM -> isVisual
     Panel.COLOR -> type == LayerType.VIDEO || type == LayerType.IMAGE || type == LayerType.ADJUSTMENT || type == LayerType.COMPOSITION
-    Panel.MASK -> isVisual
+    Panel.MASK, Panel.EFFECTS -> isVisual
     Panel.CHROMA -> type == LayerType.VIDEO || type == LayerType.IMAGE
     Panel.AUDIO -> hasSpeed
     else -> true

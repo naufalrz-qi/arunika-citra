@@ -32,12 +32,13 @@ fun everything(id: String = "semua"): Project {
             layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
         ),
         layers = listOf(
-            layer("musik", LayerType.AUDIO).copy(mediaId = "musik"),
-            layer("warna", LayerType.ADJUSTMENT).copy(adjustment = looks),
+            layer("musik", LayerType.AUDIO).copy(mediaId = "musik", row = "suara"),
+            layer("warna", LayerType.ADJUSTMENT).copy(adjustment = looks, effects = EffectType.entries.mapIndexed { i, e -> Effect(e, 0.1f * i, 0.25f) }),
             layer("garis", LayerType.LINE).copy(shape = ShapeStyle(ShapeKind.LINE, null, 0x00ABCDEF, 0.01f)),
         ) + ShapeKind.entries.map { layer("bentuk$it", LayerType.SHAPE).copy(shape = ShapeStyle(it, 0x80102030, 0xFF000001, 0.5f)) } +
             TextAlign.entries.map { layer("teks$it", LayerType.TEXT).copy(text = TextStyle("Halo \"dunia\" \\ 🎬\n", "f1", 0.07f, 0xCC112233, it, 0.01f, 0x00000000, true, true, true)) },
-        transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)),
+        transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)) +
+            TransitionType.entries.drop(3).map { Transition("x", "y", it, 3, 0.9f, 0.7f) },
         markers = listOf(Marker("m1", 3 * S, "Ketukan 1"), Marker("m2", 4 * S, "", 0xFF9C86E0)),
     )
     return Project(
@@ -49,6 +50,9 @@ fun everything(id: String = "semua"): Project {
         listOf(FontFile("f1", "Huruf", "fonts/ab")), layersFollowClips = false, createdAt = 1_798_675_200_000, updatedAt = 1_798_675_200_123,
     )
 }
+
+/** Isi yang sama tanpa hal yang baru ada di versi 2. */
+private fun Project.asVersion1() = copy(compositions = compositions.map { c -> c.copy(transitions = c.transitions.take(3)).mapLayers { it.copy(row = "", effects = emptyList()) } })
 
 class ProjectFilesTest {
     @get:Rule val temp = TemporaryFolder()
@@ -69,6 +73,7 @@ class ProjectFilesTest {
         assertEquals(MaskShape.entries.toSet(), all.mapNotNull { it.mask?.shape }.toSet())
         assertEquals(Prop.entries.toSet(), all.flatMap { it.keyframes }.map { it.prop }.toSet())
         assertEquals(TransitionType.entries.toSet(), p.root.transitions.map { it.type }.toSet())
+        assertEquals(EffectType.entries.toSet(), all.flatMap { it.effects }.map { it.type }.toSet())
     }
 
     @Test fun `hanya izin file yang tidak dipakai proyek mana pun yang dilepas`() {
@@ -84,9 +89,16 @@ class ProjectFilesTest {
         try { ProjectFiles(temp.newFile("bukan folder")).all(); fail("Seharusnya gagal") } catch (e: java.io.IOException) { assertTrue(e.message!!.contains("bukan folder")) }
     }
 
+    private fun saved(name: String) = checkNotNull(javaClass.getResource("/$name")) { "$name tidak ada" }.readText()
+
     /** File ini mewakili proyek yang sudah tersimpan di HP. Kalau test ini gagal, proyek lama tidak bisa dibuka lagi. */
     @Test fun `file versi 1 yang sudah tersimpan tetap terbaca`() {
-        val text = checkNotNull(javaClass.getResource("/project-v1.json")) { "project-v1.json tidak ada" }.readText()
+        val p = decodeProject(saved("project-v1.json"))
+        assertEquals(everything().asVersion1(), p); assertEquals("Disimpan lagi sebagai versi sekarang", SCHEMA_VERSION, p.schemaVersion)
+    }
+
+    @Test fun `file versi 2 yang sudah tersimpan tetap terbaca`() {
+        val text = saved("project-v2.json")
         assertEquals(everything(), decodeProject(text))
         assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
     }
@@ -96,7 +108,7 @@ class ProjectFilesTest {
             .copy(createdAt = 1_798_614_000_000).putMarker(ROOT, Marker("r1", 1_058_400_000, "Ketukan 1"))
         val json = encodeProject(p)
         for (part in listOf(
-            """"schemaVersion":1""", """"createdAt":"2026-12-30T07:00:00Z"""", """"rootCompositionId":"root"""", """"mainTrack":[{"id":"k1","type":"video"""", """"speedPercent":200""",
+            """"schemaVersion":$SCHEMA_VERSION""", """"createdAt":"2026-12-30T07:00:00Z"""", """"rootCompositionId":"root"""", """"mainTrack":[{"id":"k1","type":"video"""", """"speedPercent":200""",
             """{"property":"opacity","time":0,"value":0.0,"curve":[0.0,0.0,1.0,1.0]}""", """"curve":"hold"""", """{"id":"r1","time":1058400000,"name":"Ketukan 1","color":"#FF5252"}""",
         )) assertTrue("$part tidak ada di $json", part in json)
     }
@@ -148,7 +160,7 @@ class ProjectFilesTest {
 
     @Test fun `versi yang lebih baru ditolak tanpa menyentuh filenya`() {
         val p = everything(); files.save(p); files.save(p)
-        main(p).writeText("""{"schemaVersion":2,"name":"Dari masa depan","isi":{"baru":true}}""")
+        main(p).writeText("""{"schemaVersion":${SCHEMA_VERSION + 1},"name":"Dari masa depan","isi":{"baru":true}}""")
         fun state() = files.folder(p.id).listFiles()!!.associate { it.name to (it.readText() to it.lastModified()) }
         val before = state()
         assertEquals(Opened.Newer(p.id, "Dari masa depan"), files.open(p.id))

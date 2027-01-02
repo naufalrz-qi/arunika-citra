@@ -148,7 +148,7 @@ class MediaTest : Shots() {
         s.undo(); s.undo(); assertTrue(s.comp.all.isEmpty())
         // Sebagai layer, satu file satu baris, mulai bergantian.
         s.panel = Panel.IMPORT; ui.waitForIdle(); tap("Layer"); pick(a, b); until("jadi layer") { s.panel == null }
-        assertEquals(listOf(0L, 4 * SECOND), s.comp.layers.map { it.start })
+        assertEquals(listOf(0L, 4 * SECOND), s.comp.layers.map { it.start }); assertEquals("Semuanya sebaris", 1, s.comp.rows.size)
     }
 
     @Test fun `rekaman tegak dan rebah, musik, lalu dibuka lagi`() {

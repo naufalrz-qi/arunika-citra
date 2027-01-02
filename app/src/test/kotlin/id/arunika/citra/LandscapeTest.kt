@@ -1,11 +1,21 @@
 package id.arunika.citra
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import id.arunika.citra.core.PropGroup
 import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.seconds
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -27,6 +37,29 @@ class LandscapeTest : Shots() {
         turn("w411dp-h891dp-port-420dpi"); ui.onNodeWithText("Liburan").assertExists(); tap("Create project"); assertEquals("Liburan" to 60, app.editor!!.project.let { it.name to it.fps })
         app.back(); ui.waitForIdle(); val s = reels(); s.pick("Beach morning"); s.panel = Panel.TRANSFORM
         turn("w891dp-h411dp-land-420dpi"); assertEquals(s, ui.activity.app.editor); assertEquals("Beach morning", s.selected?.name); ui.onNodeWithText("Transform").assertExists()
+    }
+    /** Keyboard menutup lebih dari setengah layar yang rebah. Dulu preview-nya dan kolom ketiknya sampai kehabisan tempat. */
+    @Test fun `mengetik teks dengan keyboard terbuka`() {
+        val s = reels()
+        fun stage() = ui.onNodeWithContentDescription("Preview").fetchSemanticsNode().size
+        tap("Text"); val before = stage()
+        ui.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (300 * ui.density.density).toInt())).build()
+            WindowInspector.getGlobalWindowViews().forEach { ViewCompat.dispatchApplyWindowInsets(it, insets) }
+        }
+        ui.waitForIdle(); 
+        // captureToImage memotret jendela di belakang dialog, jadi dialognya digambar langsung.
+        WindowInspector.getGlobalWindowViews().last().let { v ->
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); ui.runOnUiThread { v.draw(Canvas(b)) }
+            File("build/layar/62-landscape-ketik.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertEquals("Editor tidak ikut menyempit", before, stage())
+        // Dialognya sendiri menyusut sampai tinggal yang tidak tertutup keyboard.
+        RuntimeEnvironment.setQualifiers("w800dp-h130dp-land-420dpi"); ui.activityRule.scenario.recreate(); ui.waitForIdle()
+        val field = ui.onNode(hasSetTextAction())
+        assertTrue("Kolomnya ${field.fetchSemanticsNode().size}", field.fetchSemanticsNode().size.height >= 48 * ui.density.density)
+        field.performTextReplacement("Halo\ndunia"); tap("Save")
+        assertEquals("Halo\ndunia", s.selected?.text?.text)
     }
     @Test fun lebar() { app.open(app.projects[2]); app.editor!!.seek(6 * SECOND); shot("57-landscape-16-9") }
     @Test fun layarLain() {

@@ -236,12 +236,13 @@ private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra
                 s.runEdit { Edit(it.toLayer(s.compId, l.id, s.comp.startOf(l.id, it.fps)), "“${l.name}” is now a layer above the main track. Pinch it in the preview to resize it.") }
             } else if (s.project.fitsMain(l)) Tool(Icons.Down, "To main track") { s.run { it.toMain(s.compId, l.id, l.start) } }
             if (l.hasSpeed) Tool(Icons.Speed, "Speed") { open(Panel.SPEED) }
-            if (s.comp.isMain(l.id) && s.comp.mainTrack.last().id != l.id) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
+            if (s.comp.next(l.id, s.project.fps) != null) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
             if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
             if (l.type == LayerType.VIDEO && s.project.hasSound(l)) Tool(Icons.Music, "Detach audio") { s.playing = false; s.detachAudio() }
             if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }
             Tool(Icons.Keyframe, "Keyframe") { open(Panel.KEYFRAME) }
             if (l.supports(Panel.COLOR)) Tool(Icons.Color, "Color") { open(Panel.COLOR) }
+            if (l.supports(Panel.EFFECTS)) Tool(Icons.Effects, "Effects") { open(Panel.EFFECTS) }
             if (l.supports(Panel.MASK)) Tool(Icons.Mask, "Mask") { open(Panel.MASK) }
             if (l.supports(Panel.CHROMA)) Tool(Icons.Chroma, "Chroma key") { open(Panel.CHROMA) }
             Tool(Icons.Group, "Group") { s.group() }

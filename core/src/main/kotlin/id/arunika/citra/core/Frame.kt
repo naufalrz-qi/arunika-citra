@@ -1,5 +1,8 @@
 package id.arunika.citra.core
 
+import kotlin.math.abs
+import kotlin.math.pow
+
 /** Satu gambar yang harus digambar. Preview dan export memakai daftar yang sama. */
 data class DrawItem(
     val layer: Layer,
@@ -12,13 +15,22 @@ data class DrawItem(
     val slide: Float = 0f,
     /** 0 = normal, 1 = hitam total. */
     val black: Float = 0f,
+    /** Pembesaran akibat transisi, dari tengah layernya sendiri. */
+    val zoom: Float = 1f,
+    /** Motion blur akibat zoom, dalam bagian dari ukuran layernya. */
+    val blur: Float = 0f,
+    /** Sekeliling gambar yang mengecil diisi cerminannya, supaya tepinya tidak terlihat. */
+    val mirror: Boolean = false,
+    val effects: List<Effect> = layer.effects,
 )
 
 /** Semua layer yang tampil pada waktu [t], dari yang paling bawah. Layer sumber mask tidak ikut ditampilkan. */
 fun Project.itemsAt(compId: String, t: Long): List<DrawItem> {
     val c = composition(compId)
     val maskSources = c.all.mapNotNull { it.mask?.sourceLayerId }.toSet()
-    return (mainItemsAt(c, t) + c.layers.filter { t >= it.start && t < it.start + it.duration(fps) }.map { item(it, t - it.start) })
+    var end = 0L
+    val main = c.mainTrack.map { l -> (l to end).also { end += l.duration(fps) } }
+    return (listOf(main) + c.rows.map { row -> row.map { it to it.start } }).flatMap { trackItemsAt(c, it, t) }
         .filter { !it.layer.hidden && it.layer.isVisual && it.layer.id !in maskSources }
 }
 
@@ -29,27 +41,52 @@ private fun Project.item(l: Layer, local: Long): DrawItem {
     return DrawItem(l, local, source)
 }
 
-private fun Project.mainItemsAt(c: Composition, t: Long): List<DrawItem> {
-    var start = 0L
-    for ((i, clip) in c.mainTrack.withIndex()) {
+/** Isi satu track atau satu baris pada waktu [t]: klip beserta waktu mulainya, berurutan. Yang tampil bersamaan hanya dua klip yang sedang bertransisi. */
+private fun Project.trackItemsAt(c: Composition, clips: List<Pair<Layer, Long>>, t: Long): List<DrawItem> {
+    for ((i, placed) in clips.withIndex()) {
+        val (clip, start) = placed
         val end = start + clip.duration(fps)
-        val next = c.mainTrack.getOrNull(i + 1)
+        val next = clips.getOrNull(i + 1)?.first
         val tr = next?.let { n -> c.transitions.find { it.leftId == clip.id && it.rightId == n.id } }
         if (tr != null && t >= end - tr.duration / 2 && t < end - tr.duration / 2 + tr.duration) {
-            val p = (t - (end - tr.duration / 2)).toFloat() / tr.duration
-            val a = item(clip, t - start)
-            val b = item(next, t - end)
-            return when (tr.type) {
-                TransitionType.CROSSFADE -> listOf(a, b.copy(alpha = p))
-                TransitionType.SLIDE -> listOf(a.copy(slide = -p), b.copy(slide = 1 - p))
-                TransitionType.FADE_BLACK -> listOf(if (p < 0.5f) a.copy(black = p * 2) else b.copy(black = 2 - p * 2))
-            }
+            return blend(tr, item(clip, t - start), item(next, t - end), (t - (end - tr.duration / 2)).toFloat() / tr.duration)
         }
         if (t in start until end) return listOf(item(clip, t - start))
-        start = end
     }
     return emptyList()
 }
+
+/** Dua klip yang sedang bertransisi, dengan [p] dari 0 sampai 1. Yang pertama di daftar ada di bawah. */
+private fun blend(tr: Transition, a: DrawItem, b: DrawItem, p: Float): List<DrawItem> = when (tr.type) {
+    // Klip yang tidak tertutup seluruhnya ikut memudar. Kalau tidak, sisanya hilang tiba-tiba di akhir transisi.
+    TransitionType.CROSSFADE -> listOf(if (b.fills || b.covers(a)) a else a.copy(alpha = 1 - p), b.copy(alpha = p))
+    TransitionType.SLIDE -> listOf(a.copy(slide = -p), b.copy(slide = 1 - p))
+    TransitionType.FADE_BLACK -> listOf(if (p < 0.5f) a.copy(black = p * 2) else b.copy(black = 2 - p * 2))
+    // Kedua klip membesar atau mengecil bersama, seperti satu kamera yang terus bergerak, dan bertukar di tengah.
+    TransitionType.ZOOM_IN, TransitionType.ZOOM_OUT -> {
+        val far = (1 + tr.strength * 2).let { if (tr.type == TransitionType.ZOOM_IN) it else 1 / it }
+        val way = ramp(0f, 1f, p)
+        fun DrawItem.at(zoom: Float, alpha: Float) = copy(zoom = zoom, alpha = alpha, blur = tr.blur * 2 * p * (1 - p), mirror = fills)
+        listOf(a.at(far.pow(way), if (b.fills) 1f else 1 - ramp(0.5f, 1f, p)), b.at(far.pow(way - 1), ramp(0.35f, 0.65f, p)))
+    }
+    else -> listOf((if (p < 0.5f) a else b).let { it.copy(effects = it.effects + Effect(tr.type.effect!!, tr.strength * (1 - abs(2 * p - 1)))) })
+}
+
+/** Naik halus dari 0 ke 1 selama [x] bergerak dari [from] ke [to]. */
+private fun ramp(from: Float, to: Float, x: Float): Float = ((x - from) / (to - from)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+
+private val DrawItem.isSolid: Boolean get() =
+    (layer.type == LayerType.VIDEO || layer.type == LayerType.IMAGE || layer.type == LayerType.COMPOSITION) && layer.mask == null && layer.chromaKey == null && layer.valueAt(Prop.OPACITY, local) >= 1f
+
+/** Gambarnya memenuhi seluruh kanvas. */
+private val DrawItem.fills: Boolean get() {
+    fun v(p: Prop) = layer.valueAt(p, local)
+    return isSolid && v(Prop.ROTATION) == 0f && v(Prop.WIDTH) * v(Prop.SCALE) / 2 > abs(v(Prop.X) - 0.5f) + 0.499f && v(Prop.HEIGHT) * v(Prop.SCALE) / 2 > abs(v(Prop.Y) - 0.5f) + 0.499f
+}
+
+/** Tempat dan ukurannya sama persis, misalnya dua potongan dari satu klip. */
+private fun DrawItem.covers(other: DrawItem): Boolean =
+    isSolid && listOf(Prop.X, Prop.Y, Prop.WIDTH, Prop.HEIGHT, Prop.SCALE, Prop.ROTATION).all { layer.valueAt(it, local) == other.layer.valueAt(it, other.local) }
 
 const val SMOOTH_VIDEO_LIMIT = 3
 

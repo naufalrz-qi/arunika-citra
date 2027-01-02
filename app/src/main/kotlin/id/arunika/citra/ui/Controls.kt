@@ -1,5 +1,6 @@
 package id.arunika.citra.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.count
@@ -249,6 +253,21 @@ fun AskDialog(
     singleLine: Boolean = true, valid: (String) -> Boolean = { it.isNotBlank() }, onDismiss: () -> Unit, onDone: (String) -> Unit,
 ) {
     var value by rememberSaveable { mutableStateOf(initial) }
+    val options = KeyboardOptions(keyboardType = keyboard, imeAction = if (singleLine) ImeAction.Done else ImeAction.Default)
+    val actions = KeyboardActions(onDone = { if (valid(value)) onDone(value) })
+    // Saat HP rebah, keyboard hanya menyisakan sedikit tempat. Semuanya dijadikan satu baris supaya kolomnya tetap terlihat.
+    if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) return Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(horizontal = 24.dp).fillMaxWidth(), RoundedCornerShape(12.dp), Citra.Raised) {
+            Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value, { value = it }, Modifier.weight(1f), label = { Text(if (hint == null) title else "$title, $hint") }, singleLine = singleLine,
+                    maxLines = if (singleLine) 1 else 2, keyboardOptions = options, keyboardActions = actions,
+                )
+                TextButton(onDismiss) { Text("Cancel") }
+                TextButton({ onDone(value) }, enabled = valid(value)) { Text(action) }
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Citra.Raised,
         // Lebar bawaan sistem membuat kolom ketik di dalam dialog diukur ulang terus-menerus (terlihat di Robolectric).
@@ -257,8 +276,7 @@ fun AskDialog(
         text = {
             OutlinedTextField(
                 value, { value = it }, Modifier.fillMaxWidth(), singleLine = singleLine, supportingText = hint?.let { { Text(it) } },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (singleLine) ImeAction.Done else ImeAction.Default),
-                keyboardActions = KeyboardActions(onDone = { if (valid(value)) onDone(value) }),
+                keyboardOptions = options, keyboardActions = actions,
             )
         },
         confirmButton = { TextButton({ onDone(value) }, enabled = valid(value)) { Text(action) } },

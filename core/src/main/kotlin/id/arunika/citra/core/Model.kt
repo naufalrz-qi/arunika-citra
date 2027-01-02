@@ -100,6 +100,8 @@ data class Composition(
     val markers: List<Marker> = emptyList(),
 ) {
     val all: List<Layer> get() = mainTrack + layers
+    /** Baris layer bebas dari yang paling bawah. Isi setiap baris berurutan menurut waktu dan tidak bertumpuk. */
+    val rows: List<List<Layer>> get() = layers.groupBy { it.rowId }.values.toList()
     fun find(id: String?): Layer? = mainTrack.find { it.id == id } ?: layers.find { it.id == id }
     fun isMain(id: String): Boolean = mainTrack.any { it.id == id }
 
@@ -111,6 +113,14 @@ data class Composition(
 
     fun endOf(id: String, fps: Int): Long = startOf(id, fps) + find(id)!!.duration(fps)
     fun mainEnd(fps: Int): Long = mainTrack.sumOf { it.duration(fps) }
+
+    /** Klip yang langsung menyambung setelah [id], di track utama atau di baris layer yang sama. Hanya pasangan ini yang bisa diberi transisi. */
+    fun next(id: String, fps: Int): Layer? {
+        val i = mainTrack.indexOfFirst { it.id == id }
+        if (i >= 0) return mainTrack.getOrNull(i + 1)
+        val l = layers.find { it.id == id && it.canBlend } ?: return null
+        return layers.find { it.rowId == l.rowId && it.start == l.start + l.duration(fps) && it.canBlend }
+    }
 
     fun mapLayers(f: (Layer) -> Layer): Composition = copy(mainTrack = mainTrack.map(f), layers = layers.map(f))
 }
@@ -157,13 +167,20 @@ data class Layer(
     val text: TextStyle? = null,
     val shape: ShapeStyle? = null,
     val keyframes: List<Keyframe> = emptyList(),
+    /** Nama baris di timeline. Layer bebas yang namanya sama ada di satu baris, dan yang kosong punya baris sendiri. */
+    val row: String = "",
+    /** Paling banyak satu dari setiap jenis. */
+    val effects: List<Effect> = emptyList(),
 ) {
+    val rowId: String get() = row.ifEmpty { id }
+
     /** Durasi di timeline = potongan sumber dibagi kecepatan, dibulatkan ke frame, minimal 1 frame. */
     fun duration(fps: Int): Long =
         roundToFrame((sourceOut - sourceIn) * 100 / speedPercent, fps).coerceAtLeast(frameTicks(fps))
 
     fun sourceAt(local: Long): Long = sourceIn + local * speedPercent / 100
     val isVisual: Boolean get() = type != LayerType.AUDIO
+    val canBlend: Boolean get() = isVisual && type != LayerType.ADJUSTMENT
     val hasSpeed: Boolean get() = type == LayerType.VIDEO || type == LayerType.AUDIO || type == LayerType.COMPOSITION
 }
 
@@ -240,11 +257,38 @@ data class ShapeStyle(
 )
 
 @Serializable
-enum class TransitionType { @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE }
+enum class EffectType {
+    @SerialName("shake") SHAKE, @SerialName("chromatic") CHROMATIC, @SerialName("glitch") GLITCH, @SerialName("film") FILM, @SerialName("vhs") VHS,
+    @SerialName("zoomBlur") ZOOM_BLUR, @SerialName("pixelate") PIXELATE, @SerialName("grain") GRAIN, @SerialName("vignette") VIGNETTE,
+}
+
+/** [amount] berkisar 0 sampai 1. [speed] hanya berpengaruh di efek yang bergerak. */
+@Serializable
+data class Effect(val type: EffectType, val amount: Float = 0.5f, val speed: Float = 1f)
+
+/** Yang punya [effect] memotong di tengah, dan efeknya memuncak tepat di potongan itu. */
+@Serializable
+enum class TransitionType(val effect: EffectType? = null) {
+    @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE,
+    @SerialName("zoomIn") ZOOM_IN, @SerialName("zoomOut") ZOOM_OUT,
+    @SerialName("shake") SHAKE(EffectType.SHAKE), @SerialName("chromatic") CHROMATIC(EffectType.CHROMATIC),
+    @SerialName("glitch") GLITCH(EffectType.GLITCH), @SerialName("film") FILM(EffectType.FILM);
+
+    val zooms: Boolean get() = this == ZOOM_IN || this == ZOOM_OUT
+}
 
 /** Berada tepat di tengah batas dua klip, jadi durasi total tidak berubah. */
 @Serializable
-data class Transition(val leftId: String, val rightId: String, val type: TransitionType, val duration: Long)
+data class Transition(
+    val leftId: String,
+    val rightId: String,
+    val type: TransitionType,
+    val duration: Long,
+    /** Besarnya zoom atau efek, 0 sampai 1. */
+    val strength: Float = 0.5f,
+    /** Motion blur saat zoom, 0 sampai 1. */
+    val blur: Float = 0f,
+)
 
 @Serializable
 data class Marker(val id: String, val time: Long, val name: String, val color: Argb = 0xFFFF5252)

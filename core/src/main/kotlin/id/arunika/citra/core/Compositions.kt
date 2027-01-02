@@ -48,19 +48,20 @@ fun Project.group(compId: String, ids: Set<String>, name: String): Pair<Project,
         transitions = c.transitions.filter { it.leftId in ids && it.rightId in ids },
     )
     val onlyAudio = picked.all { it.type == LayerType.AUDIO }
-    val clip = Layer(newId(), LayerType.COMPOSITION, name, sourceOut = to - from, start = from, compositionId = inner.id)
+    // Kalau semuanya dari satu baris dan tidak ada klip lain di antaranya, hasilnya tetap di baris itu.
+    val row = free.map { it.rowId }.distinct().singleOrNull()?.takeIf { r ->
+        main.isEmpty() && !onlyAudio && c.layers.none { it.rowId == r && it.id !in ids && it.start < to && it.start + it.duration(fps) > from }
+    }
+    val clip = Layer(newId(), LayerType.COMPOSITION, name, sourceOut = to - from, start = from, compositionId = inner.id, row = row ?: "")
     val withInner = copy(compositions = compositions + inner).edit(inner.id) { it }
-    val p = withInner.edit(compId) { k ->
+    val p = withInner.edit(compId) { outer ->
+        val k = outer.copy(transitions = outer.transitions.filterNot { it.leftId in ids && it.rightId in ids }.map {
+            it.copy(leftId = if (it.leftId in ids) clip.id else it.leftId, rightId = if (it.rightId in ids) clip.id else it.rightId)
+        })
         if (main.isNotEmpty()) {
             k.copy(
                 mainTrack = k.mainTrack.take(first) + clip + k.mainTrack.drop(first + main.size),
                 layers = k.layers.filterNot { it.id in ids },
-                transitions = k.transitions.filterNot { it.leftId in ids && it.rightId in ids }.map {
-                    it.copy(
-                        leftId = if (it.leftId in ids) clip.id else it.leftId,
-                        rightId = if (it.rightId in ids) clip.id else it.rightId,
-                    )
-                },
             )
         } else {
             val top = k.layers.indexOfLast { it.id in ids }
@@ -103,6 +104,7 @@ private fun Project.cloneComposition(id: String): Pair<Project, String> {
             id = ids.getValue(l.id),
             compositionId = nested,
             anchorClipId = ids[l.anchorClipId],
+            row = ids[l.row] ?: l.row,
             mask = l.mask?.let { it.copy(sourceLayerId = ids[it.sourceLayerId]) },
         )
     }
@@ -122,7 +124,7 @@ fun Project.duplicate(compId: String, layerId: String): Pair<Project, String> {
     val c = composition(compId)
     val l = c.find(layerId) ?: throw EditRejected("That layer no longer exists.")
     val (p, nested) = l.compositionId?.let { cloneComposition(it) } ?: (this to null)
-    val copy = l.copy(id = newId(), compositionId = nested, start = l.start + l.duration(fps), locked = false)
+    val copy = l.copy(id = newId(), compositionId = nested, start = l.start + l.duration(fps), locked = false, row = if (c.isMain(layerId)) "" else l.rowId)
     return if (c.isMain(layerId)) {
         p.addClip(compId, copy, c.mainTrack.indexOfFirst { it.id == layerId } + 1) to copy.id
     } else {

@@ -43,7 +43,7 @@ class EditorTest {
     }
 
     @Test fun `satu undo mengembalikan setiap jenis tindakan`() {
-        val p = ten.addLayer(ROOT, text("u", 3.0, 2.0)).setTransition(ROOT, "k1", TransitionType.CROSSFADE, S)
+        val p = ten.addLayer(ROOT, text("u", 1.0, 4.0)).setTransition(ROOT, "k1", TransitionType.CROSSFADE, S)
             .change(ROOT, "k3") { it.copy(mask = Mask(MaskShape.LAYER, "u")) }
             .change(ROOT, "k4") { it.addKey(PropGroup.POSITION, 0).addKey(PropGroup.POSITION, S) }.putMarker(ROOT, Marker("lama", S, "lama"))
         val (withComp, comp) = p.group(ROOT, setOf("k5", "k6"), "G")

@@ -144,6 +144,33 @@ class FlowTest : Shots() {
         assertEquals("Beach morning", names().first()); assertEquals(3, s.comp.mainTrack.size)
     }
 
+    @Test fun `layer yang dipotong tetap sebaris, lalu diberi transisi`() {
+        reels(); val rows = s.comp.rows.size; tap("Text Beach morning, 4 s"); tap("Split at playhead"); tap("Deselect")
+        assertEquals("Tidak ada baris baru", rows, s.comp.rows.size); val (a, b) = s.comp.rows.first { it.size == 2 }; shot("45-layer-dipotong")
+        tap("Transition after Beach morning"); tap("Zoom in, motion blur"); shot("46-transisi-layer")
+        assertEquals(Transition(a.id, b.id, TransitionType.ZOOM_IN, SECOND / 2, 0.5f, 0.5f), s.comp.transitions.last())
+        tap("Zoom out"); assertEquals(TransitionType.ZOOM_OUT to 0f, s.comp.transitions.last().let { it.type to it.blur })
+        tap("None"); assertEquals("Transisi di track utama tetap ada", 1, s.comp.transitions.size)
+    }
+
+    @Test fun `klip digabung ke baris layer lain dan dikeluarkan lagi`() {
+        reels(9.0); s.zoom = 40f; s.clearSelection(); ui.waitForIdle(); val dp = ui.activity.resources.displayMetrics.density
+        fun row(name: String) = s.comp.rows.indexOfFirst { r -> r.any { it.name == name } }
+        val rows = s.comp.rows.size; val start = s.comp.layers.first { it.name == "Coffee first" }.start
+        fun carry(dy: Float) = touch("Text Coffee first, 2.8 s") { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(0f, dy * dp / 20)); advanceEventTime(16) } }
+        carry(36f); shot("47-gabung-baris"); assertEquals("Belum berubah sebelum dilepas", rows, s.comp.rows.size)
+        touch("Text Coffee first, 2.8 s") { up() }
+        assertEquals(rows - 1, s.comp.rows.size); assertEquals(row("Beach morning"), row("Coffee first")); assertEquals(start, s.comp.layers.first { it.name == "Coffee first" }.start)
+        shot("48-satu-baris"); carry(-40f); touch("Text Coffee first, 2.8 s") { up() }
+        assertEquals(rows, s.comp.rows.size); assertEquals(rows - 1, row("Coffee first")); assertEquals(2, s.history.past.size)
+    }
+
+    @Test fun `efek dinyalakan, diatur, dan digabung`() {
+        reels(); tap("Video Morning beach, 5 s"); tool("Effects"); tap("Shake"); tap("Glitch"); shot("49-efek")
+        assertEquals(listOf(Effect(EffectType.SHAKE), Effect(EffectType.GLITCH)), s.selected!!.effects)
+        tap("Shake"); assertEquals(listOf(EffectType.GLITCH), s.selected!!.effects.map { it.type }); assertEquals(3, s.history.past.size)
+    }
+
     @Test fun `tombol pindah track dan pisah suara`() {
         reels(); tap("Video Morning beach, 5 s"); tool("To layer")
         assertEquals("Morning beach", s.comp.layers.first().name); assertEquals(0L, s.selected!!.start)

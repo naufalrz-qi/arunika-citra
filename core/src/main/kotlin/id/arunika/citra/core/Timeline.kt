@@ -48,20 +48,23 @@ private fun Project.settle(before: Composition, after: Composition): Composition
         val start = if (layersFollowClips && a != null && b != null) l.start + b - a else l.start
         l.copy(start = start.coerceAtLeast(0))
     }
+    // Klip yang jadi lebih panjang mendorong klip setelahnya di baris yang sama.
+    val tidy = shifted.groupBy { it.rowId }.values.flatMap { row ->
+        var end = 0L
+        row.sortedBy { it.start }.map { l -> l.copy(start = maxOf(l.start, end)).also { end = it.start + it.duration(fps) } }
+    }
     // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya. Musik tidak pernah menempel, jadi tetap di tempat.
     // Suara yang dipisah dari video tetap menempel, supaya ikut bergeser bersama gambarnya.
-    val anchored = shifted.map { l ->
+    val anchored = tidy.map { l ->
         val clip = after.mainTrack.find { l.start >= new.getValue(it.id) && l.start < new.getValue(it.id) + it.duration(fps) }
         l.copy(anchorClipId = if (isAudio(l) && media(l.mediaId)?.type != MediaType.VIDEO) null else clip?.id)
     }
-    val transitions = after.transitions.mapNotNull { t ->
-        val i = after.mainTrack.indexOfFirst { it.id == t.leftId }
-        val right = after.mainTrack.getOrNull(i + 1)
-        if (i < 0 || right?.id != t.rightId) return@mapNotNull null
-        val max = maxTransition(after.mainTrack[i], right)
+    val laid = after.copy(layers = anchored, markers = after.markers.sortedBy { it.time })
+    return laid.copy(transitions = laid.transitions.mapNotNull { t ->
+        val right = laid.next(t.leftId, fps)?.takeIf { it.id == t.rightId } ?: return@mapNotNull null
+        val max = maxTransition(laid.find(t.leftId)!!, right)
         if (max < frame) null else t.copy(duration = t.duration.coerceIn(frame, max))
-    }
-    return after.copy(layers = anchored, transitions = transitions, markers = after.markers.sortedBy { it.time })
+    })
 }
 
 /** Paling panjang setengah dari klip yang lebih pendek. */
@@ -94,7 +97,7 @@ fun Project.split(compId: String, layerId: String, at: Long): Project {
     val (k1, k2) = l.splitKeys(local)
     val cut = l.sourceAt(local)
     val first = l.copy(sourceOut = cut, keyframes = k1, fadeOut = 0)
-    val second = l.copy(id = newId(), sourceIn = cut, start = l.start + local, keyframes = k2, fadeIn = 0)
+    val second = l.copy(id = newId(), sourceIn = cut, start = l.start + local, keyframes = k2, fadeIn = 0, row = if (c.isMain(layerId)) "" else l.rowId)
     fun List<Layer>.replaced() = flatMap { if (it.id == layerId) listOf(first, second) else listOf(it) }
     return edit(compId) { k ->
         k.copy(
@@ -119,13 +122,19 @@ fun Project.delete(compId: String, ids: Set<String>): Edit {
     return Edit(p, if (orphans.isEmpty()) null else "The mask on “${orphans.first().name}” was removed because its source layer was deleted.")
 }
 
+/** Ruang layer ini di barisnya: dari akhir klip sebelumnya sampai awal klip setelahnya. */
+private fun Project.room(c: Composition, l: Layer): Pair<Long, Long> {
+    val (before, after) = c.layers.filter { it.rowId == l.rowId && it.id != l.id }.partition { it.start < l.start }
+    return (before.maxOfOrNull { it.start + it.duration(fps) } ?: 0L) to (after.minOfOrNull { it.start } ?: Long.MAX_VALUE)
+}
+
 /** Menggeser tepi kiri sejauh [delta] di timeline. Positif berarti memendekkan. */
 fun Project.trimStart(compId: String, layerId: String, delta: Long): Project {
     val c = composition(compId)
     val l = c.require(layerId)
     var d = roundToFrame(delta, fps).coerceAtMost(l.duration(fps) - frame)
     if (sourceLimit(l) != null) d = d.coerceAtLeast(-floorToFrame(l.sourceIn * 100 / l.speedPercent, fps))
-    if (!c.isMain(layerId)) d = d.coerceAtLeast(-l.start)
+    if (!c.isMain(layerId)) d = d.coerceAtLeast(room(c, l).first - l.start)
     return change(compId, layerId) {
         it.copy(sourceIn = it.sourceIn + d * it.speedPercent / 100, start = it.start + d).shiftKeys(-d)
     }
@@ -133,8 +142,11 @@ fun Project.trimStart(compId: String, layerId: String, delta: Long): Project {
 
 /** Menggeser tepi kanan sejauh [delta] di timeline. Negatif berarti memendekkan. */
 fun Project.trimEnd(compId: String, layerId: String, delta: Long): Project {
-    val l = composition(compId).require(layerId)
-    val d = roundToFrame(delta, fps).coerceAtLeast(frame - l.duration(fps))
+    val c = composition(compId)
+    val l = c.require(layerId)
+    var d = roundToFrame(delta, fps)
+    if (!c.isMain(layerId)) d = d.coerceAtMost(room(c, l).second - l.start - l.duration(fps))
+    d = d.coerceAtLeast(frame - l.duration(fps))
     val limit = sourceLimit(l) ?: Long.MAX_VALUE
     return change(compId, layerId) { it.copy(sourceOut = (it.sourceOut + d * it.speedPercent / 100).coerceAtMost(limit)) }
 }
@@ -156,20 +168,56 @@ fun Project.moveClip(compId: String, layerId: String, toIndex: Int): Project {
     }
 }
 
+/** Menggeser layer bebas di barisnya sendiri. */
 fun Project.moveLayer(compId: String, layerId: String, start: Long): Project =
-    change(compId, layerId) { it.copy(start = roundToFrame(start, fps).coerceAtLeast(0)) }
+    place(compId, layerId, start, composition(compId).find(layerId)?.rowId)
+
+/**
+ * Menaruh klip mana pun sebagai layer bebas yang mulai di [start], di baris [row] yang sudah ada,
+ * atau di baris baru pada urutan [index] di daftar layer kalau [row] null.
+ */
+fun Project.place(compId: String, layerId: String, start: Long, row: String?, index: Int = 0): Project {
+    val l = composition(compId).require(layerId)
+    return edit(compId) { c ->
+        val rest = c.layers.filter { it.id != layerId }
+        val mates = rest.filter { it.rowId == row }
+        val at = roundToFrame(start, fps).coerceAtLeast(0)
+        val (slot, name) = when {
+            mates.isNotEmpty() -> rest.indexOf(mates.first()) to row!!
+            row != null && !c.isMain(layerId) && row == l.rowId -> c.layers.indexOf(l) to l.row
+            // Baris lamanya bisa saja masih memakai nama layer ini.
+            else -> index.coerceIn(0, rest.size) to if (rest.any { it.rowId == layerId }) newId() else ""
+        }
+        val free = l.copy(start = landing(mates, at, l.duration(fps)), row = name, anchorClipId = null)
+        c.copy(mainTrack = c.mainTrack.filter { it.id != layerId }, layers = rest.take(slot) + free + rest.drop(slot))
+    }
+}
+
+/** True kalau klip ini bisa masuk ke [row] di sekitar [start] tanpa mendorong klip lain, dan tanpa bergeser lebih dari [slack]. */
+fun Project.fitsRow(compId: String, layerId: String, row: String, start: Long, slack: Long): Boolean {
+    val c = composition(compId)
+    val length = c.find(layerId)!!.duration(fps)
+    val mates = c.layers.filter { it.rowId == row && it.id != layerId }
+    val at = landing(mates, start, length)
+    return abs(at - start) <= slack && mates.none { at < it.start + it.duration(fps) && it.start < at + length }
+}
+
+/** Waktu mulai klip sepanjang [length] yang dilepas di waktu [at]. Di atas klip lain, klipnya jatuh ke sebelum atau sesudah klip itu. */
+private fun Project.landing(mates: List<Layer>, at: Long, length: Long): Long {
+    fun Layer.end() = start + duration(fps)
+    val hit = mates.find { at >= it.start && at < it.end() }
+    val to = when { hit == null -> at; at < hit.start + hit.duration(fps) / 2 -> hit.start; else -> hit.end() }
+    val before = mates.filter { it.end() <= to }.maxOfOrNull { it.end() } ?: 0L
+    val after = mates.filter { it.start >= to }.minOfOrNull { it.start } ?: return to
+    // Kalau celahnya cukup, klipnya sedikit digeser supaya yang lain tidak terdorong.
+    return if (after - before >= length) minOf(to, after - length) else to
+}
 
 /** Hanya video, gambar, dan composition bergambar yang boleh ada di track utama. */
 fun Project.fitsMain(l: Layer): Boolean = (l.type == LayerType.VIDEO || l.type == LayerType.IMAGE || l.type == LayerType.COMPOSITION) && !isAudio(l)
 
 /** Klip track utama menjadi layer bebas yang mulai di [start]. Klip setelahnya merapat. */
-fun Project.toLayer(compId: String, layerId: String, start: Long, toIndex: Int = 0): Project {
-    val l = composition(compId).require(layerId)
-    return edit(compId) { c ->
-        val free = l.copy(start = roundToFrame(start, fps).coerceAtLeast(0), anchorClipId = null)
-        c.copy(mainTrack = c.mainTrack - l, layers = c.layers.toMutableList().apply { add(toIndex.coerceIn(0, size), free) })
-    }
-}
+fun Project.toLayer(compId: String, layerId: String, start: Long, toIndex: Int = 0): Project = place(compId, layerId, start, null, toIndex)
 
 /** Layer bebas menjadi klip track utama di dekat waktu [at]. Klip setelahnya mundur. */
 fun Project.toMain(compId: String, layerId: String, at: Long): Project {
@@ -177,7 +225,7 @@ fun Project.toMain(compId: String, layerId: String, at: Long): Project {
     if (!fitsMain(l)) throw EditRejected("Only videos, images, and compositions can go on the main track.")
     val index = dropIndex(compId, layerId, at)
     return edit(compId) { c ->
-        c.copy(layers = c.layers - l, mainTrack = c.mainTrack.toMutableList().apply { add(index, l.copy(anchorClipId = null)) })
+        c.copy(layers = c.layers - l, mainTrack = c.mainTrack.toMutableList().apply { add(index, l.copy(anchorClipId = null, row = "")) })
     }
 }
 
@@ -207,28 +255,37 @@ fun Project.detachAudio(compId: String, layerId: String): Pair<Project, String> 
     } to sound.id
 }
 
-/** Urutan tumpukan. Indeks 0 adalah layer paling bawah. */
-fun Project.restack(compId: String, layerId: String, toIndex: Int): Project = edit(compId) { c ->
-    val l = c.layers.find { it.id == layerId } ?: return@edit c
-    val rest = c.layers - l
-    c.copy(layers = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), l) })
+/** Memindahkan seluruh baris layer ini ke urutan [toRow]. Urutan 0 adalah baris paling bawah. */
+fun Project.restack(compId: String, layerId: String, toRow: Int): Project = edit(compId) { c ->
+    val (own, rest) = c.rows.partition { r -> r.any { it.id == layerId } }
+    val at = toRow.coerceIn(0, rest.size)
+    c.copy(layers = (rest.take(at) + own + rest.drop(at)).flatten())
 }
 
 fun Project.addClip(compId: String, layer: Layer, index: Int): Project = edit(compId) { c ->
     c.copy(mainTrack = c.mainTrack.toMutableList().apply { add(index.coerceIn(0, size), layer) })
 }
 
-fun Project.addLayer(compId: String, layer: Layer): Project = edit(compId) { it.copy(layers = it.layers + layer) }
+/**
+ * Layer baru ada di atas semua layer lain. Kalau baris teratas berisi jenis yang sama dan sedang kosong di waktu itu,
+ * layernya masuk ke sana, karena hasilnya sama persis tanpa menambah baris.
+ */
+fun Project.addLayer(compId: String, layer: Layer): Project = edit(compId) { c ->
+    val end = layer.start + layer.duration(fps)
+    val top = c.rows.lastOrNull { it.first().isVisual == layer.isVisual }?.takeIf { row ->
+        row.all { (it.type == layer.type || fitsMain(it) && fitsMain(layer)) && (it.start >= end || it.start + it.duration(fps) <= layer.start) }
+    }
+    c.copy(layers = c.layers + if (top == null) layer else layer.copy(row = top.first().rowId))
+}
 
-fun Project.setTransition(compId: String, leftId: String, type: TransitionType?, duration: Long): Project {
+fun Project.setTransition(compId: String, leftId: String, type: TransitionType?, duration: Long, strength: Float = 0.5f, blur: Float = 0f): Project {
     val c = composition(compId)
-    c.require(leftId)
-    val i = c.mainTrack.indexOfFirst { it.id == leftId }
-    val right = c.mainTrack.getOrNull(i + 1)?.takeIf { i >= 0 } ?: throw EditRejected("A transition needs two main clips side by side.")
-    if (type != null && maxTransition(c.mainTrack[i], right) < frame) throw EditRejected("These clips are too short for a transition.")
+    val left = c.require(leftId)
+    val right = c.next(leftId, fps) ?: throw EditRejected("A transition needs two clips side by side on the same track.")
+    if (type != null && maxTransition(left, right) < frame) throw EditRejected("These clips are too short for a transition.")
     return edit(compId) { k ->
         val rest = k.transitions.filterNot { it.leftId == leftId }
-        k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps)))
+        k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps), strength, blur))
     }
 }
 
