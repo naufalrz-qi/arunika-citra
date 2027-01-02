@@ -12,6 +12,7 @@ uniform mat4 uTex;
 out vec2 vUv;
 out vec2 vLocal;
 out vec2 vAt;
+out vec2 vSpot;
 void main() {
     vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     // Gambar yang tepinya melebar karena motion blur butuh kotak yang lebih besar.
@@ -21,6 +22,7 @@ void main() {
     vLocal = p / uBox.zw + 0.5;
     vUv = (uTex * vec4(c, 0.0, 1.0)).xy;
     p = vec2(p.x * uTurn.x - p.y * uTurn.y, p.x * uTurn.y + p.y * uTurn.x) + uBox.xy;
+    vSpot = p / uCanvas;
     gl_Position = vec4(p.x / uCanvas.x * 2.0 - 1.0, 1.0 - p.y / uCanvas.y * 2.0, 0.0, 1.0);
 }
 """
@@ -38,6 +40,9 @@ precision highp float;
 uniform ${if (video) "samplerExternalOES" else "sampler2D"} uImage;
 uniform float uAlpha;
 uniform float uBlack;
+uniform vec2 uCanvas;
+uniform vec4 uReveal;
+uniform float uSoft;
 uniform vec2 uSize;
 uniform bool uKeyed;
 uniform vec3 uKey;
@@ -59,6 +64,8 @@ uniform mat4 uTex;
 uniform vec2 uArea;
 uniform vec3 uClock;
 uniform vec2 uZoomBlur;
+uniform vec2 uSweep;
+uniform float uSpin;
 uniform bool uMirror;
 uniform float uChroma;
 uniform float uGlitch;
@@ -70,6 +77,7 @@ uniform float uVignette;
 in vec2 vUv;
 in vec2 vLocal;
 in vec2 vAt;
+in vec2 vSpot;
 out vec4 result;
 
 const float CENTER[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0, 360.0);
@@ -113,6 +121,13 @@ float mask() {
     if (uMask == 2) d = (length(p / r) - 1.0) * min(r.x, r.y);
     float inside = 1.0 - smoothstep(-uFeather, uFeather, d);
     return uInvert ? 1.0 - inside : inside;
+}
+
+float reveal() {
+    vec2 q = vSpot - 0.5;
+    float s = uReveal.xy == vec2(0.0) ? length(q * uCanvas) / (0.5 * length(uCanvas)) : dot(q, uReveal.xy) + 0.5;
+    float shown = 1.0 - smoothstep(-uSoft, uSoft, s - mix(-uSoft, 1.0 + uSoft, uReveal.z));
+    return uReveal.w < 0.0 ? 1.0 - shown : shown;
 }
 
 float hash(vec2 p) {
@@ -168,11 +183,20 @@ vec4 bend() {
         float reach = 0.07 * uChroma;
         gap += (at - 0.5) * reach + vec2(0.1 * reach, 0.0);
     }
-    if (uZoomBlur.x == uZoomBlur.y) return split(at, gap);
+    if (uZoomBlur.x == uZoomBlur.y && uSweep == vec2(0.0) && uSpin == 0.0) return split(at, gap);
     // Titik mulainya diacak per piksel, supaya sampelnya tidak terlihat sebagai bayangan berlapis.
     float offset = hash(gl_FragCoord.xy);
     vec4 sum = vec4(0.0);
-    for (int i = 0; i < 16; i++) sum += split((at - 0.5) * mix(uZoomBlur.x, uZoomBlur.y, (float(i) + offset) / 16.0) + 0.5, gap);
+    for (int i = 0; i < 16; i++) {
+        float along = (float(i) + offset) / 16.0;
+        vec2 spot = (at - 0.5) * mix(uZoomBlur.x, uZoomBlur.y, along);
+        if (uSpin != 0.0) {
+            float lean = (along - 0.5) * uSpin;
+            vec2 flat2 = spot * uArea;
+            spot = vec2(flat2.x * cos(lean) - flat2.y * sin(lean), flat2.x * sin(lean) + flat2.y * cos(lean)) / uArea;
+        }
+        sum += split(spot + 0.5 + uSweep * (along - 0.5), gap);
+    }
     return sum / 16.0;
 }
 
@@ -222,7 +246,8 @@ void main() {
     }
     if (uFx && c.a > 0.0) c.rgb = look(c.rgb / c.a) * c.a;
     if (uMask > 0) c *= mask();
-    c.rgb *= 1.0 - uBlack;
+    if (uReveal.w != 0.0) c *= reveal();
+    c.rgb = uBlack < 0.0 ? mix(c.rgb, vec3(c.a), -uBlack) : c.rgb * (1.0 - uBlack);
     result = c * uAlpha;
 }
 """

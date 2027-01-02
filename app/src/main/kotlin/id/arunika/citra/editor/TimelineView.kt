@@ -475,6 +475,7 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
             }),
     ) {
         BlockArt(s, scale, renderer, l, media, start, length, sorted = sorted)
+        if (!sorted) Marks(s, scale, l, media, start)
         // Nama tetap terlihat di tepi kiri layar selama klipnya digulir. Saat keyframe diedit, tempatnya dipakai tanda keyframe.
         if (!picked || s.panel != Panel.KEYFRAME) Row(Modifier.offset { IntOffset(if (sorted) 0 else (-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             if (l.locked) Icon(Icons.Lock, "Locked", Modifier.size(15.dp).padding(end = 3.dp), tint = onColor)
@@ -642,18 +643,6 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
 private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long, waves: Boolean = true, sorted: Boolean = false) {
     val peaks = renderer.assets.waves[media?.uri]?.takeIf { waves && media?.missing == false }
     if (l.type == LayerType.AUDIO && peaks != null) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, peaks, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
-    if (waves && l.beatStep > 0) {
-        val marks = remember(l, media?.beats, s.project.fps) { s.project.marksOf(l) }
-        Canvas(Modifier.fillMaxSize()) {
-            var last = -1f
-            for (t in marks) {
-                val x = scale.x(t - l.start + start) - scale.left(start)
-                // Saat timeline diperkecil, tanda yang terlalu rapat dilewati.
-                if (x < 0 || x > size.width || last >= 0 && x - last < 5.dp.toPx()) continue
-                drawRect(Citra.OnColor, Offset(x - 0.75.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height)); last = x
-            }
-        }
-    }
     if ((l.type != LayerType.VIDEO && l.type != LayerType.IMAGE) || media == null || media.missing) return
     Canvas(Modifier.fillMaxSize()) {
         val aspect = if (media.height == 0) 1f else media.width.toFloat() / media.height
@@ -667,6 +656,24 @@ private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer,
             translate(x, 0f) { with(renderer) { if (media.type == MediaType.VIDEO) still(media, l.sourceAt(scale.time(x + tile.width / 2).coerceIn(0, length)), tile) else media(media, tile) } }
         }
         if (peaks != null) waveform(scale, l, peaks, start, length, s.project.fps, Color.White.copy(alpha = 0.55f), 13.dp.toPx())
+    }
+}
+
+/** Ketukan musik atau pergantian scene yang ditandai. */
+@Composable
+private fun Marks(s: EditorState, scale: Scale, l: Layer, media: Media?, start: Long) {
+    val marks = remember(l, media, s.project.fps) { s.project.marksOf(l) }
+    if (marks.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+        var last = -1f
+        for (t in marks) {
+            val x = scale.x(t - l.start + start) - scale.left(start)
+            // Saat timeline diperkecil, tanda yang terlalu rapat dilewati.
+            if (x < 0 || x > size.width || last >= 0 && x - last < 5.dp.toPx()) continue
+            fun line(color: Color, width: Float) = drawRect(color, Offset(x - width / 2, 0f), Size(width, size.height))
+            // Di atas gambar video, garis putihnya diberi tepi gelap supaya selalu terlihat.
+            if (l.type == LayerType.VIDEO) { line(Color.Black.copy(alpha = 0.6f), 4.dp.toPx()); line(Color.White, 2.dp.toPx()) } else line(Citra.OnColor, 1.5.dp.toPx())
+            last = x
+        }
     }
 }
 

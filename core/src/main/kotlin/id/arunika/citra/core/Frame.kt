@@ -11,18 +11,32 @@ data class DrawItem(
     /** Waktu di dalam file atau composition sumber. */
     val source: Long,
     val alpha: Float = 1f,
-    /** Geseran mendatar akibat transisi, dalam lebar kanvas. */
+    /** Geseran akibat transisi: [slide] mendatar dalam lebar kanvas, dan [rise] tegak dalam tinggi kanvas. */
     val slide: Float = 0f,
-    /** 0 = normal, 1 = hitam total. */
+    val rise: Float = 0f,
+    /** 0 = normal, 1 = hitam total, -1 = putih total. */
     val black: Float = 0f,
     /** Pembesaran akibat transisi, dari tengah layernya sendiri. */
     val zoom: Float = 1f,
+    /** Putaran akibat transisi, dalam derajat. */
+    val turn: Float = 0f,
     /** Motion blur akibat zoom, dalam bagian dari ukuran layernya. */
     val blur: Float = 0f,
-    /** Sekeliling gambar yang mengecil diisi cerminannya, supaya tepinya tidak terlihat. */
+    /** Motion blur akibat geseran, dengan satuan seperti [slide] dan [rise], dan akibat putaran dalam derajat. */
+    val sweepX: Float = 0f,
+    val sweepY: Float = 0f,
+    val sweepTurn: Float = 0f,
+    /** Sekeliling gambar yang bergerak diisi cerminannya, supaya tepinya tidak terlihat. */
     val mirror: Boolean = false,
+    val reveal: Reveal? = null,
     val effects: List<Effect> = layer.effects,
 )
+
+/**
+ * Hanya sebagian kanvas yang digambar. Batasnya bergerak ke arah [x] dan [y], atau melingkar dari tengah kalau keduanya 0.
+ * [hide] membaliknya, dan [soft] adalah lebar tepinya yang memudar.
+ */
+data class Reveal(val x: Int, val y: Int, val progress: Float, val soft: Float, val hide: Boolean)
 
 /** Semua layer yang tampil pada waktu [t], dari yang paling bawah. Layer sumber mask tidak ikut ditampilkan. */
 fun Project.itemsAt(compId: String, t: Long): List<DrawItem> {
@@ -56,20 +70,41 @@ private fun Project.trackItemsAt(c: Composition, clips: List<Pair<Layer, Long>>,
     return emptyList()
 }
 
-/** Dua klip yang sedang bertransisi, dengan [p] dari 0 sampai 1. Yang pertama di daftar ada di bawah. */
-private fun blend(tr: Transition, a: DrawItem, b: DrawItem, p: Float): List<DrawItem> = when (tr.type) {
+/** Dua klip yang sedang bertransisi, dengan [time] dari 0 sampai 1. Yang pertama di daftar ada di bawah. */
+private fun blend(tr: Transition, a: DrawItem, b: DrawItem, time: Float): List<DrawItem> {
+    // Kurvanya boleh melewati 0 dan 1 supaya gerakannya memantul, tapi warna dan opacity tidak.
+    val way = tr.flow.at(time.toDouble()).toFloat()
+    val p = way.coerceIn(0f, 1f)
+    val to = tr.direction
     // Klip yang tidak tertutup seluruhnya ikut memudar. Kalau tidak, sisanya hilang tiba-tiba di akhir transisi.
-    TransitionType.CROSSFADE -> listOf(if (b.fills || b.covers(a)) a else a.copy(alpha = 1 - p), b.copy(alpha = p))
-    TransitionType.SLIDE -> listOf(a.copy(slide = -p), b.copy(slide = 1 - p))
-    TransitionType.FADE_BLACK -> listOf(if (p < 0.5f) a.copy(black = p * 2) else b.copy(black = 2 - p * 2))
-    // Kedua klip membesar atau mengecil bersama, seperti satu kamera yang terus bergerak, dan bertukar di tengah.
-    TransitionType.ZOOM_IN, TransitionType.ZOOM_OUT -> {
-        val far = (1 + tr.strength * 2).let { if (tr.type == TransitionType.ZOOM_IN) it else 1 / it }
-        val way = ramp(0f, 1f, p)
-        fun DrawItem.at(zoom: Float, alpha: Float) = copy(zoom = zoom, alpha = alpha, blur = tr.blur * 2 * p * (1 - p), mirror = fills)
-        listOf(a.at(far.pow(way), if (b.fills) 1f else 1 - ramp(0.5f, 1f, p)), b.at(far.pow(way - 1), ramp(0.35f, 0.65f, p)))
+    val hidden = b.fills || b.covers(a)
+    if (!tr.type.moves) return when (tr.type) {
+        TransitionType.CROSSFADE -> listOf(if (hidden) a else a.copy(alpha = 1 - p), b.copy(alpha = p))
+        // Klip yang memantul membuka celah di belakangnya, jadi celah itu diisi cerminannya.
+        TransitionType.SLIDE -> listOf(
+            a.copy(slide = to.x * way, rise = to.y * way, mirror = a.fills && way < 0), b.copy(slide = to.x * (way - 1), rise = to.y * (way - 1), mirror = b.fills && way > 1),
+        )
+        TransitionType.FADE_BLACK, TransitionType.FADE_WHITE -> {
+            val cover = 1 - abs(2 * p - 1)
+            listOf((if (p < 0.5f) a else b).copy(black = if (tr.type == TransitionType.FADE_BLACK) cover else -cover))
+        }
+        TransitionType.WIPE, TransitionType.CIRCLE -> {
+            val shown = (if (tr.type == TransitionType.WIPE) to else null).let { Reveal(it?.x ?: 0, it?.y ?: 0, p, tr.strength * 0.2f, hide = false) }
+            listOf(if (hidden) a else a.copy(reveal = shown.copy(hide = true)), b.copy(reveal = shown))
+        }
+        else -> listOf((if (p < 0.5f) a else b).let { it.copy(effects = it.effects + Effect(tr.type.effect!!, tr.strength * (1 - abs(2 * p - 1)))) })
     }
-    else -> listOf((if (p < 0.5f) a else b).let { it.copy(effects = it.effects + Effect(tr.type.effect!!, tr.strength * (1 - abs(2 * p - 1)))) })
+    // Kedua klip bergerak bersama, seperti satu kamera yang terus bergerak, dan bertukar di tengah. Motion blur mengikuti kecepatannya.
+    val smear = (tr.blur * abs(tr.flow.slope(time.toDouble())) / 3).toFloat().coerceAtMost(0.9f)
+    fun DrawItem.moved(way: Float): DrawItem = when (tr.type) {
+        TransitionType.WHIP -> {
+            val far = tr.strength * 2
+            copy(slide = to.x * way * far, rise = to.y * way * far, sweepX = to.x * smear * far, sweepY = to.y * smear * far)
+        }
+        TransitionType.SPIN -> copy(turn = way * tr.strength * 360, sweepTurn = smear * tr.strength * 180)
+        else -> copy(zoom = (1 + tr.strength * 2).let { if (tr.type == TransitionType.ZOOM_IN) it else 1 / it }.pow(way), blur = smear)
+    }.copy(mirror = fills)
+    return listOf(a.moved(way).copy(alpha = if (b.fills) 1f else 1 - ramp(0.5f, 1f, p)), b.moved(way - 1).copy(alpha = ramp(0.35f, 0.65f, p)))
 }
 
 /** Naik halus dari 0 ke 1 selama [x] bergerak dari [from] ke [to]. */

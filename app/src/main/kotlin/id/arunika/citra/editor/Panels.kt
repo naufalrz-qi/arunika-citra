@@ -106,6 +106,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                         Panel.COLOR -> ColorPanel(s, l)
                         Panel.EFFECTS -> EffectsPanel(s, l)
                         Panel.BEATS -> BeatsPanel(app, s, l)
+                        Panel.SCENES -> ScenesPanel(app, s, l)
                         Panel.MASK -> MaskPanel(s, l)
                         Panel.CHROMA -> ChromaPanel(s, l)
                         Panel.RELINK -> RelinkPanel(app, s, l)
@@ -130,6 +131,7 @@ private fun title(p: Panel) = when (p) {
     Panel.COLOR -> "Color"
     Panel.EFFECTS -> "Effects"
     Panel.BEATS -> "Beats"
+    Panel.SCENES -> "Scenes"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
     Panel.LAYERS -> "Layers"
@@ -158,17 +160,31 @@ fun groupName(g: PropGroup) = when (g) {
     PropGroup.ADJUSTMENT -> "Color"
 }
 
-/** Baris angka untuk satu properti. Nilai yang ditampilkan adalah nilai di playhead. */
+/** Nama, rentang slider, rentang yang boleh diketik, satuan, dan pengali untuk ditampilkan. */
+private class Dial(val name: String, val range: ClosedFloatingPointRange<Float>, val typed: ClosedFloatingPointRange<Float> = range, val unit: String = "%", val factor: Float = 100f)
+
+private val DIALS = mapOf(
+    Prop.X to Dial("Position X", 0f..100f, -400f..500f), Prop.Y to Dial("Position Y", 0f..100f, -400f..500f),
+    Prop.SCALE to Dial("Scale", 5f..300f, 0f..1000f), Prop.WIDTH to Dial("Width", 1f..200f, 1f..800f), Prop.HEIGHT to Dial("Height", 1f..200f, 1f..800f),
+    Prop.ROTATION to Dial("Rotation", -180f..180f, -3600f..3600f, "°", 1f), Prop.OPACITY to Dial("Opacity", 0f..100f), Prop.VOLUME to Dial("Volume", 0f..200f),
+    Prop.BRIGHTNESS to Dial("Brightness", -100f..100f, unit = "", factor = 1f), Prop.CONTRAST to Dial("Contrast", -100f..100f, unit = "", factor = 1f),
+    Prop.SATURATION to Dial("Saturation", -100f..100f, unit = "", factor = 1f), Prop.TEMPERATURE to Dial("Temperature", -100f..100f, unit = "", factor = 1f),
+    Prop.HUE to Dial("Hue", -180f..180f, unit = "°", factor = 1f),
+)
+
+/**
+ * Baris angka untuk satu properti. Nilai yang ditampilkan adalah nilai di playhead. [group] menambahkan tombol keyframe di ujungnya,
+ * dan [keyed] membuat setiap perubahan langsung menjadi keyframe.
+ */
 @Composable
-private fun PropRow(
-    s: EditorState, l: Layer, label: String, prop: Prop, range: ClosedFloatingPointRange<Float>, unit: String = "", factor: Float = 100f,
-    group: PropGroup? = null, typeRange: ClosedFloatingPointRange<Float> = range,
-) {
+private fun PropRow(s: EditorState, l: Layer, prop: Prop, group: PropGroup? = null, keyed: Boolean = false) {
+    val d = DIALS.getValue(prop)
     val t = s.keyTime(prop.group)
     NumberRow(
-        label, l.valueAt(prop, t) * factor, range, unit, typeRange = typeRange,
-        trailing = { if (group != null) KeyToggle(s, l, group) else Box(Modifier.size(40.dp)) },
-        onChange = { v -> s.liveSelected { it.setValue(prop, t, v / factor) } }, onDone = { s.done() }, enabled = s.canEdit(prop.group),
+        d.name, l.valueAt(prop, t) * d.factor, d.range, d.unit, typeRange = d.typed,
+        trailing = { if (group != null) KeyToggle(s, l, group) else Box(Modifier.size(if (keyed) 6.dp else 40.dp)) },
+        onChange = { v -> s.liveSelected { (if (keyed && !it.isAnimated(prop.group)) it.addKey(prop.group, t) else it).setValue(prop, t, v / d.factor) } }, onDone = { s.done() },
+        enabled = if (keyed) s.playheadOnSelected else s.canEdit(prop.group),
     )
 }
 
@@ -183,14 +199,20 @@ private fun TransformPanel(s: EditorState, l: Layer) {
             if (fits != null) { Act("Fit", enabled = s.canEdit(PropGroup.SIZE)) { size(fits.first) }; Act("Fill", enabled = s.canEdit(PropGroup.SIZE)) { size(fits.second) } }
             Act("Straighten", enabled = s.canEdit(PropGroup.ROTATION)) { val t = s.keyTime(PropGroup.ROTATION); s.editSelected { it.setValue(Prop.ROTATION, t, 0f) } }
         }
-        PropRow(s, l, "Scale", Prop.SCALE, 5f..300f, "%", group = PropGroup.SIZE, typeRange = 0f..1000f)
-        PropRow(s, l, "Position X", Prop.X, 0f..100f, "%", group = PropGroup.POSITION, typeRange = -400f..500f)
-        PropRow(s, l, "Position Y", Prop.Y, 0f..100f, "%", typeRange = -400f..500f)
-        PropRow(s, l, "Rotation", Prop.ROTATION, -180f..180f, "°", 1f, PropGroup.ROTATION, -3600f..3600f)
+        PropRow(s, l, Prop.SCALE, group = PropGroup.SIZE)
+        PropRow(s, l, Prop.X, group = PropGroup.POSITION)
+        PropRow(s, l, Prop.Y)
+        PropRow(s, l, Prop.ROTATION, group = PropGroup.ROTATION)
     }
-    PropRow(s, l, "Opacity", Prop.OPACITY, 0f..100f, "%", group = PropGroup.OPACITY)
-    if (l.type != LayerType.ADJUSTMENT) PropRow(s, l, "Width", Prop.WIDTH, 1f..200f, "%", typeRange = 1f..800f)
-    if (l.type != LayerType.ADJUSTMENT && l.type != LayerType.TEXT && l.type != LayerType.LINE) PropRow(s, l, "Height", Prop.HEIGHT, 1f..200f, "%", typeRange = 1f..800f)
+    PropRow(s, l, Prop.OPACITY, group = PropGroup.OPACITY)
+    for (p in listOf(Prop.WIDTH, Prop.HEIGHT)) if (l.has(p)) PropRow(s, l, p)
+}
+
+/** Tinggi teks dan garis mengikuti isinya. */
+private fun Layer.has(p: Prop) = when (p) {
+    Prop.WIDTH -> type != LayerType.ADJUSTMENT
+    Prop.HEIGHT -> type != LayerType.ADJUSTMENT && type != LayerType.TEXT && type != LayerType.LINE
+    else -> true
 }
 
 @Composable
@@ -205,6 +227,8 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
     val at = l.keyAt(group, local, s.project.fps).takeIf { s.playheadOnSelected }
     val on = at != null
     ChoiceRow { for (g in groups) PageTab(groupName(g), g == group, icon = if (l.isAnimated(g)) Icons.KeyframeOn else null) { s.keyGroup = g } }
+    // Mengubah nilainya di sini langsung membuat keyframe, jadi tidak perlu pindah ke panel lain.
+    for (p in group.props) if (l.has(p)) key(p) { PropRow(s, l, p, keyed = true) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val before = times.lastOrNull { it < local }
         val after = times.firstOrNull { it > local }
@@ -214,29 +238,26 @@ private fun KeyframePanel(s: EditorState, l: Layer) {
         }
         IconAction(Icons.Next, "Next keyframe", enabled = after != null) { s.seek(start + after!!) }
     }
-    val from = all.lastOrNull { it <= (at ?: local) }
-    val to = all.firstOrNull { it > (at ?: local) }
-    if (from == null || to == null) {
-        if (!s.playheadOnSelected) return
-        Note(
-            when {
-                times.isEmpty() -> "Add a keyframe here, move the playhead, then change the value. The motion in between is automatic."
-                times.size == 1 -> "Only one keyframe so far. Move the playhead and add another to create motion."
-                else -> "Move the playhead between two keyframes to edit the curve."
-            },
-        )
-        return
-    }
-    val curve = l.keyframes.first { it.prop in group.props && it.time == from }.curve
-    ChoiceRow {
-        for ((name, c) in listOf("Linear" to Curve.Linear, "Ease in" to Curve.EaseIn, "Ease out" to Curve.EaseOut, "Ease in-out" to Curve.EaseInOut, "Hold" to Curve.Hold)) {
-            Choice(name, curve == c) { s.editSelected { it.setCurve(group, from, c) } }
-        }
-    }
-    CurveEditor(
-        curve, (local - from).toFloat() / (to - from), Modifier.fillMaxWidth().height(118.dp).padding(horizontal = 16.dp),
-        onChange = { c -> s.liveSelected { it.setCurve(group, from, c) } }, onDone = { s.done() },
+    if (all.size < 2) return Note(
+        if (all.isEmpty()) "1. Set the value at the start. 2. Move the playhead. 3. Set the value again. The motion in between is automatic."
+        else "One keyframe is set. Now move the playhead and change the value above to create motion.",
     )
+    // Tepat di keyframe terakhir, yang ditampilkan kurva menuju ke sana.
+    val i = all.indexOfLast { it <= (at ?: local) }.coerceIn(0, all.size - 2)
+    val from = all[i]
+    Flow(
+        l.keyframes.first { it.prop in group.props && it.time == from }.curve, listOf("Hold" to Curve.Hold), (local - from).toFloat() / (all[i + 1] - from),
+        onPick = { c -> s.editSelected { it.setCurve(group, from, c) } }, onChange = { c -> s.liveSelected { it.setCurve(group, from, c) } }, onDone = { s.done() },
+    )
+}
+
+/** Cepat lambatnya satu gerakan: pilihan jadi dan grafiknya. */
+@Composable
+private fun Flow(curve: Curve, more: List<Pair<String, Curve>>, progress: Float, onPick: (Curve) -> Unit, onChange: (Curve) -> Unit, onDone: () -> Unit) {
+    ChoiceRow {
+        for ((name, c) in listOf("Linear" to Curve.Linear, "Ease in" to Curve.EaseIn, "Ease out" to Curve.EaseOut, "Ease in-out" to Curve.EaseInOut) + more) Choice(name, curve == c) { onPick(c) }
+    }
+    CurveEditor(curve, progress, Modifier.fillMaxWidth().height(118.dp).padding(horizontal = 16.dp), onChange, onDone)
 }
 
 @Composable
@@ -247,14 +268,21 @@ private fun SpeedPanel(s: EditorState, l: Layer) {
     Note("New length: ${shortSeconds(l.duration(s.project.fps))}. The pitch changes too.")
 }
 
-/** Nama, jenis, dan motion blur awalnya. */
+/** Nama, jenis, dan motion blur awalnya, dibagi per halaman. */
 private val TRANSITIONS = listOf(
-    Triple("None", null, 0f), Triple("Crossfade", TransitionType.CROSSFADE, 0f), Triple("Fade to black", TransitionType.FADE_BLACK, 0f), Triple("Slide", TransitionType.SLIDE, 0f),
-    Triple("Shake", TransitionType.SHAKE, 0f), Triple("Glitch", TransitionType.GLITCH, 0f), Triple("Chromatic", TransitionType.CHROMATIC, 0f), Triple("Retro film", TransitionType.FILM, 0f),
-)
-private val ZOOMS = listOf(
-    Triple("Zoom in", TransitionType.ZOOM_IN, 0f), Triple("Zoom out", TransitionType.ZOOM_OUT, 0f),
-    Triple("Zoom in, motion blur", TransitionType.ZOOM_IN, 0.5f), Triple("Zoom out, motion blur", TransitionType.ZOOM_OUT, 0.5f),
+    "Basic" to listOf(
+        Triple("None", null, 0f), Triple("Crossfade", TransitionType.CROSSFADE, 0f), Triple("Fade to black", TransitionType.FADE_BLACK, 0f), Triple("Fade to white", TransitionType.FADE_WHITE, 0f),
+        Triple("Slide", TransitionType.SLIDE, 0f), Triple("Wipe", TransitionType.WIPE, 0f), Triple("Circle", TransitionType.CIRCLE, 0f),
+    ),
+    "Motion" to listOf(
+        Triple("None", null, 0f), Triple("Zoom in", TransitionType.ZOOM_IN, 0f), Triple("Zoom out", TransitionType.ZOOM_OUT, 0f),
+        Triple("Zoom in, motion blur", TransitionType.ZOOM_IN, 0.5f), Triple("Zoom out, motion blur", TransitionType.ZOOM_OUT, 0.5f),
+        Triple("Whip pan", TransitionType.WHIP, 0.5f), Triple("Spin", TransitionType.SPIN, 0.5f),
+    ),
+    "Effect" to listOf(
+        Triple("None", null, 0f), Triple("Shake", TransitionType.SHAKE, 0f), Triple("Glitch", TransitionType.GLITCH, 0f), Triple("Chromatic", TransitionType.CHROMATIC, 0f),
+        Triple("Retro film", TransitionType.FILM, 0f), Triple("VHS", TransitionType.VHS, 0f), Triple("Pixelate", TransitionType.PIXELATE, 0f), Triple("Zoom blur", TransitionType.ZOOM_BLUR, 0f),
+    ),
 )
 
 @Composable
@@ -262,25 +290,41 @@ private fun TransitionPanel(s: EditorState, l: Layer) {
     val right = s.comp.next(l.id, s.project.fps) ?: return Note("No clip follows this one directly, so there is nothing to blend into.")
     val now = s.comp.transitions.find { it.leftId == l.id }
     val max = s.project.maxTransition(l, right)
-    val normal = minOf(SECOND / 2, max)
-    fun live(t: Transition) = s.live { it.setTransition(s.compId, l.id, t.type, t.duration, t.strength, t.blur) }
-    for (presets in listOf(TRANSITIONS, ZOOMS)) ChoiceRow {
-        for ((name, type, blur) in presets) Choice(name, now?.type == type && (now?.blur ?: 0f) > 0f == blur > 0f) {
+    fun Project.with(t: Transition) = setTransition(s.compId, l.id, t.type, t.duration, t.strength, t.blur, t.curve, t.direction)
+    fun live(t: Transition) = s.live { it.with(t) }
+    var page by rememberSaveable(l.id) { mutableStateOf(TRANSITIONS.firstOrNull { (_, list) -> now != null && list.any { it.second == now.type } }?.first ?: "Basic") }
+    ChoiceRow { for (name in TRANSITIONS.map { it.first } + "Flow") PageTab(name, name == page) { page = name } }
+    if (page == "Flow") {
+        if (now == null) return Note("Choose a transition first. Then you can set how it speeds up and slows down here.")
+        val from = s.comp.endOf(l.id, s.project.fps) - now.duration / 2
+        return Flow(
+            now.flow, emptyList(), (s.now - from).toFloat() / now.duration,
+            onPick = { c -> s.run { it.with(now.copy(curve = c)) } }, onChange = { c -> live(now.copy(curve = c)) }, onDone = { s.done() },
+        )
+    }
+    ChoiceRow {
+        for ((name, type, blur) in TRANSITIONS.first { it.first == page }.second) Choice(name, now?.type == type && (type?.zooms != true || now!!.blur > 0f == blur > 0f)) {
             // Yang sudah diatur tetap dipakai selama jenis setelannya sama.
-            s.run { it.setTransition(s.compId, l.id, type, now?.duration ?: normal, now?.takeIf { t -> t.type.zooms == type?.zooms }?.strength ?: 0.5f, blur) }
+            val strength = now?.strength?.takeIf { type != null && now.type.zooms == type.zooms && now.type.moves == type.moves } ?: 0.5f
+            s.run { it.setTransition(s.compId, l.id, type, now?.duration ?: minOf(SECOND / 2, max), strength, blur, now?.curve, now?.direction ?: Direction.LEFT) }
         }
     }
-    if (now != null) {
-        NumberRow(
-            "Duration", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " s", 1,
-            onChange = { v -> live(now.copy(duration = seconds(v.toDouble()))) }, onDone = { s.done() },
-        )
-        if (now.type.zooms || now.type.effect != null) NumberRow(
-            if (now.type.zooms) "Zoom" else "Strength", now.strength * 100, 5f..100f, "%", onChange = { v -> live(now.copy(strength = v / 100)) }, onDone = { s.done() },
-        )
-        if (now.type.zooms) NumberRow("Motion blur", now.blur * 100, 0f..100f, "%", onChange = { v -> live(now.copy(blur = v / 100)) }, onDone = { s.done() })
+    if (now == null) return Note("Up to ${shortSeconds(max)}, half of the shorter clip. The project length stays the same.")
+    if (now.type.aims) ChoiceRow { for (d in Direction.entries) Choice(d.name.lowercase().replaceFirstChar(Char::uppercase), now.direction == d) { s.run { it.with(now.copy(direction = d)) } } }
+    NumberRow(
+        "Duration", now.duration.toFloat() / SECOND, 0.1f..(max.toFloat() / SECOND).coerceAtLeast(0.2f), " s", 1,
+        onChange = { v -> live(now.copy(duration = seconds(v.toDouble()))) }, onDone = { s.done() },
+    )
+    val dial = when (now.type) {
+        TransitionType.CROSSFADE, TransitionType.FADE_BLACK, TransitionType.FADE_WHITE, TransitionType.SLIDE -> null
+        TransitionType.WIPE, TransitionType.CIRCLE -> "Soft edge"
+        TransitionType.ZOOM_IN, TransitionType.ZOOM_OUT -> "Zoom"
+        TransitionType.WHIP -> "Distance"
+        TransitionType.SPIN -> "Turn"
+        else -> "Strength"
     }
-    Note("Up to ${shortSeconds(max)}, half of the shorter clip. The project length stays the same.")
+    if (dial != null) NumberRow(dial, now.strength * 100, 5f..100f, "%", onChange = { v -> live(now.copy(strength = v / 100)) }, onDone = { s.done() })
+    if (now.type.moves) NumberRow("Motion blur", now.blur * 100, 0f..100f, "%", onChange = { v -> live(now.copy(blur = v / 100)) }, onDone = { s.done() })
 }
 
 private val EFFECTS = listOf(
@@ -316,7 +360,7 @@ private fun EffectsPanel(s: EditorState, l: Layer) {
 @Composable
 private fun AudioPanel(s: EditorState, l: Layer) {
     if (s.project.media(l.mediaId)?.hasAudio == false) return Note("This clip has no audio.")
-    PropRow(s, l, "Volume", Prop.VOLUME, 0f..200f, "%", group = PropGroup.VOLUME)
+    PropRow(s, l, Prop.VOLUME, group = PropGroup.VOLUME)
     val max = (l.duration(s.project.fps).toFloat() / SECOND / 2).coerceIn(0.2f, 10f)
     fun ticks(v: Float) = roundToFrame(seconds(v.toDouble()), s.project.fps)
     NumberRow("Fade in", l.fadeIn.toFloat() / SECOND, 0f..max, " s", 1, trailing = { Box(Modifier.size(40.dp)) }, onChange = { v -> s.liveSelected { it.copy(fadeIn = ticks(v)) } }, onDone = { s.done() })
@@ -332,7 +376,7 @@ private fun BeatsPanel(app: AppModel, s: EditorState, l: Layer) {
     val beats = m.beats
     if (m.missing) return Note("This sound's file is missing. Choose it again first.")
     if (beats == null) {
-        LaunchedEffect(m.id, app.listening == null) { app.findBeats(m, l.id) }
+        LaunchedEffect(m.id, app.searching == null) { app.findBeats(m, l.id) }
         return Note("Listening for the beat…")
     }
     if (beats.size < 2) return Note("No steady beat was found in this sound. You can still add markers by hand with the flag button.")
@@ -346,6 +390,23 @@ private fun BeatsPanel(app: AppModel, s: EditorState, l: Layer) {
     }
     val bpm = 60.0 * SECOND * (beats.size - 1) / (beats.last() - beats.first())
     Note("About ${bpm.roundToInt()} beats per minute. Clips and edges you drag snap to the marks.")
+}
+
+@Composable
+private fun ScenesPanel(app: AppModel, s: EditorState, l: Layer) {
+    val m = s.project.media(l.mediaId) ?: return
+    if (m.missing) return Note("This video's file is missing. Choose it again first.")
+    if (m.scenes == null) {
+        LaunchedEffect(m.id, app.searching == null) { app.findScenes(m, l.id) }
+        return Note("Looking for scene changes… ${(app.searched * 100).roundToInt()}%")
+    }
+    val found = s.project.marksOf(l.copy(sceneMarks = true)).size
+    if (found == 0) return Note("No scene change was found in this clip. Only straight cuts are found, not slow fades.")
+    ChoiceRow {
+        Choice("Show marks", l.sceneMarks, icon = Icons.Scenes) { s.editSelected { it.copy(sceneMarks = !it.sceneMarks) } }
+        Act("Split at every scene", icon = Icons.Split, enabled = !l.locked) { s.runEdit { it.splitAtScenes(s.compId, l.id) } }
+    }
+    Note("${count(found, "scene change")} in this clip. Clips and edges you drag snap to the marks. Slow fades between scenes aren't found.")
 }
 
 @Composable
@@ -439,11 +500,7 @@ private fun ColorPanel(s: EditorState, l: Layer) {
         Act("Apply to all") { s.run { it.applyAdjustmentToAll(s.compId, value, l.id) }; s.message = "Color copied to every video and image clip in this timeline." }
     }
     if (perColor) BandRows(s, l) else {
-        PropRow(s, l, "Brightness", Prop.BRIGHTNESS, -100f..100f, factor = 1f)
-        PropRow(s, l, "Contrast", Prop.CONTRAST, -100f..100f, factor = 1f)
-        PropRow(s, l, "Saturation", Prop.SATURATION, -100f..100f, factor = 1f)
-        PropRow(s, l, "Temperature", Prop.TEMPERATURE, -100f..100f, factor = 1f)
-        PropRow(s, l, "Hue", Prop.HUE, -180f..180f, "°", factor = 1f)
+        for (p in PropGroup.ADJUSTMENT.props) PropRow(s, l, p)
     }
 }
 

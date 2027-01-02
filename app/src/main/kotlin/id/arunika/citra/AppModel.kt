@@ -6,12 +6,14 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import id.arunika.citra.core.ExportPreset
+import id.arunika.citra.core.Layer
 import id.arunika.citra.core.Media
 import id.arunika.citra.core.MediaType
 import id.arunika.citra.core.Opened
@@ -24,6 +26,7 @@ import id.arunika.citra.engine.Export
 import id.arunika.citra.engine.NoSpace
 import id.arunika.citra.engine.Player
 import id.arunika.citra.engine.discardUnfinished
+import id.arunika.citra.engine.findScenes
 import id.arunika.citra.engine.makeProxy
 import id.arunika.citra.render.Assets
 import id.arunika.citra.render.MAX_IMAGE_SIDE
@@ -44,6 +47,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -260,27 +264,47 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Media yang ketukannya sedang dicari. */
-    var listening by mutableStateOf<String?>(null)
+    /** Media yang ketukan atau scene-nya sedang dicari, dan kemajuannya. */
+    var searching by mutableStateOf<String?>(null)
+        private set
+    var searched by mutableFloatStateOf(0f)
         private set
 
     /** Mencari ketukan di file [m], lalu menandainya di klip [layerId]. */
-    fun findBeats(m: Media, layerId: String) {
+    fun findBeats(m: Media, layerId: String) = search(m, layerId, "beats", { beats(getApplication(), m) { it(0f) } }, { copy(beats = it) }) { if (it.beatStep == 0) it.copy(beatStep = 2) else it }
+
+    /** Mencari pergantian scene di video [m], lalu menandainya di klip [layerId]. */
+    fun findScenes(m: Media, layerId: String) =
+        search(m, layerId, "scene changes", { findScenes(getApplication(), m.uri, toMicros(m.duration), it) }, { copy(scenes = it) }) { it.copy(sceneMarks = true) }
+
+    /** Satu pencarian sekali jalan. Berhenti sementara selama preview berjalan, dan batal kalau proyeknya ditutup. */
+    private fun search(m: Media, layerId: String, what: String, find: ((Float) -> Unit) -> List<Long>, learn: Media.(List<Long>) -> Media, mark: (Layer) -> Layer) {
         val open = editor ?: return
-        if (listening != null) return
-        listening = m.id
+        if (searching != null) return
+        searching = m.id; searched = 0f
         val comp = open.compId
         viewModelScope.launch {
             val from = SystemClock.elapsedRealtime()
-            val found = withContext(Dispatchers.IO) { runCatching { beats(getApplication(), m) { ensureActive() } } }
-            listening = null
+            val found = withContext(Dispatchers.IO) {
+                runCatching {
+                    find { done ->
+                        while (open.playing && editor === open || screen == Screen.ENGINE) { ensureActive(); Thread.sleep(100) }
+                        ensureActive()
+                        if (editor !== open) throw CancellationException("The project was closed")
+                        // Cukup per persen, supaya layar tidak digambar ulang di setiap frame.
+                        if (done - searched >= 0.01f) searched = done
+                    }
+                }
+            }
+            searching = null
             found.onSuccess { list ->
-                log("beats", "${list.size} in ${m.id}, ${SystemClock.elapsedRealtime() - from} ms")
-                open.learnBeats(m.uri, list)
-                if (list.isNotEmpty() && open.project.findComposition(comp)?.find(layerId)?.beatStep == 0) open.run { p -> p.change(comp, layerId) { it.copy(beatStep = 2) } }
+                log("search", "${list.size} $what in ${m.id}, ${SystemClock.elapsedRealtime() - from} ms")
+                open.learn(m.uri) { it.learn(list) }
+                if (list.isNotEmpty() && open.project.findComposition(comp)?.find(layerId) != null) open.run { p -> p.change(comp, layerId, mark) }
             }.onFailure {
-                log("error", "${open.project.id} can't find beats in ${m.id}: $it")
-                open.panel = null; open.message = "“${m.name}” couldn't be read, so its beats are unknown. Try again, or choose the file again."
+                if (it is CancellationException) return@onFailure
+                log("error", "${open.project.id} can't find $what in ${m.id}: $it")
+                open.panel = null; open.message = "“${m.name}” couldn't be read, so its $what are unknown. Try again, or choose the file again."
             }
         }
     }

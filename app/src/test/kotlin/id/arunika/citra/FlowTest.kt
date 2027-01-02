@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
@@ -50,9 +51,9 @@ class FlowTest : Shots() {
         assertEquals(TransitionType.FADE_BLACK, s.comp.transitions.single().type); tap("Close panel"); tap("Deselect")
         tap("Text"); ui.onNode(hasSetTextAction()).performTextInput("Halo dunia"); tap("Save"); tap("Close panel")
         assertEquals("Halo dunia", s.selected!!.text!!.text)
-        tool("Keyframe"); tool("Opacity"); tap("Add keyframe"); s.seek(s.playhead + SECOND); ui.waitForIdle(); tap("Add keyframe")
+        tool("Keyframe"); tool("Opacity"); tap("Add keyframe"); s.seek(s.playhead + SECOND); ui.waitForIdle(); ui.onNodeWithText("Add keyframe").performScrollTo(); tap("Add keyframe")
         assertEquals(2, s.selected!!.keyTimes(PropGroup.OPACITY).size)
-        s.seek(s.playhead - SECOND / 2); ui.waitForIdle(); tap("Ease out"); shot("40-alur-keyframe")
+        s.seek(s.playhead - SECOND / 2); ui.waitForIdle(); ui.onNodeWithText("Ease out").performScrollTo(); tap("Ease out"); shot("40-alur-keyframe")
         assertEquals(Curve.EaseOut, s.selected!!.track(Prop.OPACITY)[0].curve)
         tap("Close panel"); tap("Deselect"); tap("Export"); shot("41-alur-export")
         // Di komputer tidak ada encoder, jadi export-nya pasti gagal. Yang berhasil diuji di ExportTest.
@@ -144,10 +145,45 @@ class FlowTest : Shots() {
         assertEquals("Beach morning", names().first()); assertEquals(3, s.comp.mainTrack.size)
     }
 
+    @Test fun `opacity diatur langsung di panel keyframe`() {
+        reels(0.0); s.select(s.comp.mainTrack[0].id); ui.waitForIdle(); tool("Keyframe"); tool("Opacity"); shot("55-keyframe-kosong")
+        fun set(v: String) { tap("${(s.selected!!.valueAt(Prop.OPACITY, s.local) * 100).toInt()}%"); ui.onNode(hasSetTextAction()).performTextReplacement(v); tap("Apply") }
+        // Nilai pertama dan kedua langsung menjadi keyframe, tanpa menekan Add keyframe.
+        set("0"); assertEquals(1, s.selected!!.keyTimes(PropGroup.OPACITY).size); ui.onNodeWithText("One keyframe is set", substring = true).assertExists()
+        s.seek(2 * SECOND); ui.waitForIdle(); set("80"); shot("56-keyframe-opacity")
+        val l = s.selected!!; assertEquals(listOf(0L, 2 * SECOND), l.keyTimes(PropGroup.OPACITY)); assertEquals(0.4f, l.valueAt(Prop.OPACITY, SECOND), 0.001f)
+        // Kurvanya sudah terlihat walaupun playhead masih di keyframe terakhir.
+        ui.onNodeWithText("Ease in-out").performScrollTo(); tap("Ease in-out"); assertEquals(Curve.EaseInOut, s.selected!!.track(Prop.OPACITY)[0].curve)
+        s.undo(); s.undo(); s.undo(); assertTrue("Satu perubahan satu undo", s.selected!!.keyframes.isEmpty())
+    }
+
+    @Test fun `transisi diarahkan dan diatur flow-nya`() {
+        reels(5.0); s.select(s.comp.mainTrack[0].id); s.panel = Panel.TRANSITION; ui.waitForIdle()
+        fun now() = s.comp.transitions.first { it.leftId == s.selected!!.id }
+        tool("Wipe"); tap("Up"); shot("57-transisi-wipe"); assertEquals(TransitionType.WIPE to Direction.UP, now().let { it.type to it.direction })
+        tap("Motion"); ui.onNodeWithText("Whip pan").performScrollTo(); tap("Whip pan"); shot("58-transisi-whip"); assertEquals(0.5f, now().blur); assertEquals("Arahnya tetap", Direction.UP, now().direction)
+        tap("Flow"); assertEquals(Curve.EaseInOut, now().flow); tap("Ease in"); shot("59-transisi-flow"); assertEquals(Curve.EaseIn, now().curve)
+        val steps = s.history.past.size
+        ui.onNodeWithContentDescription("Speed graph, drag its two handles").performTouchInput { down(Offset(width * 0.45f, height * 0.75f)); moveBy(Offset(0f, -40f)); moveBy(Offset(0f, -40f)); up() }; ui.waitForIdle()
+        assertTrue("${now().curve}", now().curve != Curve.EaseIn); assertEquals("Satu geseran satu undo", steps + 1, s.history.past.size)
+        tap("Effect"); tap("Glitch"); assertEquals("Flow tetap dipakai", TransitionType.GLITCH, now().type); assertNotNull(now().curve); tap("None"); assertTrue(s.comp.transitions.none { it.leftId == s.selected!!.id })
+        tap("Flow"); ui.onNodeWithText("Choose a transition first", substring = true).assertExists()
+    }
+
+    @Test fun `scene ditandai lalu dipotong`() {
+        reels(0.0); val l = s.comp.mainTrack[0]; val m = s.project.media(l.mediaId)!!; val clips = s.comp.mainTrack.size
+        // Di komputer tidak ada GPU, jadi pencariannya pasti gagal dan alasannya harus terlihat. Hasilnya diisi langsung di bawah.
+        s.select(l.id); ui.waitForIdle(); tool("Scenes"); until("gagal mencari") { s.message != null }; assertTrue(s.message!!, "couldn't be read" in s.message!!); assertNull(s.panel); s.message = null
+        s.learn(m.uri) { it.copy(scenes = listOf(1.2, 2.7, 3.6).map(::seconds)) }; s.run { p -> p.change(s.compId, l.id) { it.copy(sceneMarks = true) } }; ui.waitForIdle()
+        tool("Scenes"); shot("60-scene"); ui.onNodeWithText("3 scene changes in this clip", substring = true).assertExists()
+        tap("Split at every scene"); assertEquals("Split into 4 clips.", s.message); assertEquals(clips + 3, s.comp.mainTrack.size); s.message = null; s.panel = null; shot("61-scene-dipotong")
+        s.undo(); assertEquals(clips, s.comp.mainTrack.size); assertEquals(3, s.project.media(l.mediaId)!!.scenes!!.size)
+    }
+
     @Test fun `layer yang dipotong tetap sebaris, lalu diberi transisi`() {
         reels(); val rows = s.comp.rows.size; tap("Text Beach morning, 4 s"); tap("Split at playhead"); tap("Deselect")
         assertEquals("Tidak ada baris baru", rows, s.comp.rows.size); val (a, b) = s.comp.rows.first { it.size == 2 }; shot("45-layer-dipotong")
-        tap("Transition after Beach morning"); tap("Zoom in, motion blur"); shot("46-transisi-layer")
+        tap("Transition after Beach morning"); tap("Motion"); tap("Zoom in, motion blur"); shot("46-transisi-layer")
         assertEquals(Transition(a.id, b.id, TransitionType.ZOOM_IN, SECOND / 2, 0.5f, 0.5f), s.comp.transitions.last())
         tap("Zoom out"); assertEquals(TransitionType.ZOOM_OUT to 0f, s.comp.transitions.last().let { it.type to it.blur })
         tap("None"); assertEquals("Transisi di track utama tetap ada", 1, s.comp.transitions.size)
@@ -201,6 +237,7 @@ class FlowTest : Shots() {
 
     @Test fun `grafik kurva dan tanda keyframe bisa digeser`() {
         reels(0.8); tap("Text Beach morning, 4 s"); s.keyGroup = PropGroup.OPACITY; s.panel = Panel.KEYFRAME; ui.waitForIdle()
+        ui.onNodeWithContentDescription("Speed graph, drag its two handles").performScrollTo(); ui.waitForIdle()
         touch("Speed graph, drag its two handles") { swipe(Offset(width * 0.42f, height * 0.74f), Offset(width * 0.3f, height * 0.05f), 300) }
         val c = s.selected!!.track(Prop.OPACITY)[0].curve as Curve.Bezier; assertTrue("Pegangan $c", c.y1 > 1f); assertEquals(1, s.history.past.size)
         touch("Keyframe 0.6 s") { swipe(center, center + Offset(90f, 0f), 300) }

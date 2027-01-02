@@ -11,8 +11,10 @@ import android.util.LruCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -77,8 +80,8 @@ data class Box(val cx: Float, val cy: Float, val w: Float, val h: Float, val rot
 
     /** Kotaknya setelah digoyang efek shake dan dibesarkan transisi. Bingkai pilihan di preview tidak ikut, supaya tetap bisa dipegang. */
     fun moved(item: DrawItem): Box {
-        val s = item.shake() ?: return if (item.zoom == 1f) this else copy(w = w * item.zoom, h = h * item.zoom)
-        return Box(cx + s.x * w, cy + s.y * h, w * s.zoom * item.zoom, h * s.zoom * item.zoom, rotation + s.turn)
+        val s = item.shake() ?: return copy(w = w * item.zoom, h = h * item.zoom, rotation = rotation + item.turn)
+        return Box(cx + s.x * w, cy + s.y * h, w * s.zoom * item.zoom, h * s.zoom * item.zoom, rotation + s.turn + item.turn)
     }
 }
 
@@ -116,7 +119,7 @@ class Renderer(val assets: Assets) {
         val scale = v(Prop.SCALE)
         val w = v(Prop.WIDTH) * canvas.width * scale
         val h = l.text?.let { layout(it, w, it.size * canvas.height * scale).height.toFloat() } ?: (v(Prop.HEIGHT) * canvas.height * scale)
-        return Box((v(Prop.X) + item.slide) * canvas.width, v(Prop.Y) * canvas.height, w, h, v(Prop.ROTATION))
+        return Box((v(Prop.X) + item.slide) * canvas.width, (v(Prop.Y) + item.rise) * canvas.height, w, h, v(Prop.ROTATION))
     }
 
     /**
@@ -134,7 +137,7 @@ class Renderer(val assets: Assets) {
 
     /**
      * Menggambar satu frame composition memenuhi [canvas].
-     * ponytail: dari semua efek, di sini hanya shake yang digambar. Jalur ini hanya untuk gambar kecil di daftar proyek
+     * ponytail: dari semua efek, di sini hanya shake yang digambar, dan transisi digambar tanpa motion blur, cermin, dan tepi lembut. Jalur ini hanya untuk gambar kecil di daftar proyek
      * dan preview yang mesin videonya belum siap. Yang lain ada di shader.
      */
     fun DrawScope.drawFrame(p: Project, compId: String, t: Long, canvas: Size = size) =
@@ -165,6 +168,15 @@ class Renderer(val assets: Assets) {
     }
 
     private fun DrawScope.drawItem(p: Project, compId: String, item: DrawItem, t: Long, canvas: Size, asMask: Boolean = false) {
+        val r = item.reveal ?: return drawWhole(p, compId, item, t, canvas, asMask)
+        val shown = Path().apply {
+            if (r.x == 0 && r.y == 0) addOval(Rect(canvas.center, canvas.center.getDistance() * r.progress))
+            else addRect(Rect(Offset(if (r.x < 0) canvas.width * (1 - r.progress) else 0f, if (r.y < 0) canvas.height * (1 - r.progress) else 0f), Size(if (r.x == 0) canvas.width else canvas.width * r.progress, if (r.y == 0) canvas.height else canvas.height * r.progress)))
+        }
+        clipPath(shown, if (r.hide) ClipOp.Difference else ClipOp.Intersect) { drawWhole(p, compId, item, t, canvas, asMask) }
+    }
+
+    private fun DrawScope.drawWhole(p: Project, compId: String, item: DrawItem, t: Long, canvas: Size, asMask: Boolean) {
         val l = item.layer
         val mask = if (asMask) null else l.mask
         if (mask?.shape == MaskShape.LAYER) {
@@ -190,7 +202,7 @@ class Renderer(val assets: Assets) {
                 mask?.let { cutWithShape(it, b) }
             }
             if (plain) body() else adjusted(bounds, alpha, adjustment, body)
-            if (item.black > 0f) drawRect(Color.Black, b.topLeft, b.size, alpha = item.black.coerceIn(0f, 1f))
+            if (item.black != 0f) drawRect(if (item.black > 0f) Color.Black else Color.White, b.topLeft, b.size, alpha = abs(item.black).coerceAtMost(1f))
         }
     }
 

@@ -35,6 +35,8 @@ data class Media(
     val missing: Boolean = false,
     /** Waktu ketukan di dalam file. Null berarti belum pernah dicari, dan kosong berarti tidak ada yang jelas. */
     val beats: List<Long>? = null,
+    /** Waktu frame pertama setiap scene baru di dalam file. Null berarti belum pernah dicari. */
+    val scenes: List<Long>? = null,
 )
 
 @Serializable
@@ -177,6 +179,8 @@ data class Layer(
     val beatStep: Int = 0,
     /** Tanda pertama, dalam setengah ketukan dari ketukan pertama. */
     val beatShift: Int = 0,
+    /** Pergantian scene di klip video ini diberi tanda. */
+    val sceneMarks: Boolean = false,
 ) {
     val rowId: String get() = row.ifEmpty { id }
 
@@ -272,13 +276,25 @@ enum class EffectType {
 @Serializable
 data class Effect(val type: EffectType, val amount: Float = 0.5f, val speed: Float = 1f)
 
-/** Yang punya [effect] memotong di tengah, dan efeknya memuncak tepat di potongan itu. */
+/** Arah gerak transisi. */
 @Serializable
-enum class TransitionType(val effect: EffectType? = null) {
-    @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE,
-    @SerialName("zoomIn") ZOOM_IN, @SerialName("zoomOut") ZOOM_OUT,
+enum class Direction(val x: Int, val y: Int) {
+    @SerialName("left") LEFT(-1, 0), @SerialName("right") RIGHT(1, 0), @SerialName("up") UP(0, -1), @SerialName("down") DOWN(0, 1),
+}
+
+/**
+ * Yang punya [effect] memotong di tengah, dan efeknya memuncak tepat di potongan itu. Yang [moves] menggerakkan kedua klip
+ * bersama seperti satu kamera, jadi bisa diberi motion blur. Yang [aims] bisa dipilih arahnya.
+ */
+@Serializable
+enum class TransitionType(val effect: EffectType? = null, val moves: Boolean = false, val aims: Boolean = false) {
+    @SerialName("crossfade") CROSSFADE, @SerialName("fadeBlack") FADE_BLACK, @SerialName("slide") SLIDE(aims = true),
+    @SerialName("zoomIn") ZOOM_IN(moves = true), @SerialName("zoomOut") ZOOM_OUT(moves = true),
     @SerialName("shake") SHAKE(EffectType.SHAKE), @SerialName("chromatic") CHROMATIC(EffectType.CHROMATIC),
-    @SerialName("glitch") GLITCH(EffectType.GLITCH), @SerialName("film") FILM(EffectType.FILM);
+    @SerialName("glitch") GLITCH(EffectType.GLITCH), @SerialName("film") FILM(EffectType.FILM),
+    @SerialName("fadeWhite") FADE_WHITE, @SerialName("wipe") WIPE(aims = true), @SerialName("circle") CIRCLE,
+    @SerialName("whip") WHIP(moves = true, aims = true), @SerialName("spin") SPIN(moves = true),
+    @SerialName("vhs") VHS(EffectType.VHS), @SerialName("pixelate") PIXELATE(EffectType.PIXELATE), @SerialName("zoomBlur") ZOOM_BLUR(EffectType.ZOOM_BLUR);
 
     val zooms: Boolean get() = this == ZOOM_IN || this == ZOOM_OUT
 }
@@ -290,11 +306,16 @@ data class Transition(
     val rightId: String,
     val type: TransitionType,
     val duration: Long,
-    /** Besarnya zoom atau efek, 0 sampai 1. */
+    /** Besarnya gerakan atau efek, atau lembutnya tepi wipe dan circle, 0 sampai 1. */
     val strength: Float = 0.5f,
-    /** Motion blur saat zoom, 0 sampai 1. */
+    /** Motion blur di transisi yang bergerak, 0 sampai 1. */
     val blur: Float = 0f,
-)
+    /** Cepat lambatnya dari awal sampai akhir. Null berarti bawaan jenisnya, lihat [flow]. */
+    val curve: Curve? = null,
+    val direction: Direction = Direction.LEFT,
+) {
+    val flow: Curve get() = curve ?: if (type.moves) Curve.EaseInOut else Curve.Linear
+}
 
 @Serializable
 data class Marker(val id: String, val time: Long, val name: String, val color: Argb = 0xFFFF5252)

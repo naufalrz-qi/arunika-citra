@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** Satu baris layer berisi banyak klip, beserta transisi dan efeknya. */
 class RowTest {
@@ -80,15 +81,43 @@ class RowTest {
         for (type in listOf(TransitionType.ZOOM_IN, TransitionType.ZOOM_OUT)) {
             for (i in 0 until 60) at(type, 4 + i / 30.0).let { (a, b) ->
                 near(if (type == TransitionType.ZOOM_IN) 2f else 0.5f, a.zoom / b.zoom)
-                assertTrue("$type $i", a.alpha == 1f && a.mirror && b.mirror && a.blur == b.blur && a.blur in 0f..0.5f)
+                assertTrue("$type $i", a.alpha == 1f && a.mirror && b.mirror && a.blur == b.blur && a.blur in 0f..0.6f)
             }
-            at(type, 4.0).let { (a, b) -> near(1f, a.zoom); near(0f, b.alpha); near(0f, a.blur) }
-            at(type, 5.0).let { (a, b) -> near(0.5f, b.alpha); near(0.5f, a.blur) }
+            at(type, 4.0).let { (a, b) -> near(1f, a.zoom); near(0f, b.alpha); near(0f, a.blur, 0.01f) }
+            at(type, 5.0).let { (a, b) -> near(0.5f, b.alpha); near(0.57f, a.blur, 0.01f) }
             at(type, 6 - 1 / 30.0).let { (_, b) -> near(1f, b.alpha); near(1f, b.zoom, 0.01f) }
         }
         val small = project(emptyList(), listOf(clip("a", 2.0), clip("b", 2.0).copy(start = 2 * S, row = "a")).map { it.copy(width = 0.5f) })
             .setTransition(ROOT, "a", TransitionType.ZOOM_IN, S).itemsAt(ROOT, seconds(2.4))
         assertTrue("Yang tidak memenuhi kanvas memudar tanpa cermin", small.none { it.mirror } && small[0].alpha < 0.2f)
+    }
+
+    private fun two(t: Transition) = project(listOf(clip("a", 5.0), clip("b", 5.0))).setTransition(ROOT, "a", t.type, 2 * S, t.strength, t.blur, t.curve, t.direction)
+    private fun Project.at(t: Double) = itemsAt(ROOT, seconds(t))
+
+    @Test fun `flow mengatur cepat lambatnya transisi`() {
+        fun fade(c: Curve?) = two(Transition("a", "b", TransitionType.CROSSFADE, S, curve = c)).at(4.5)[1].alpha
+        near(0.25f, fade(null)); assertTrue("${fade(Curve.EaseIn)}", fade(Curve.EaseIn) < 0.12f); assertTrue(fade(Curve.EaseOut) > 0.37f)
+        // Kurva yang memantul menggeser lebih jauh, tapi tidak membuat warna dan opacity keluar batas.
+        val bounce = Curve.Bezier(0.3f, -0.5f, 0.6f, 1.5f)
+        for (type in TransitionType.entries) for (d in Direction.entries) for (i in 0 until 60) for (x in two(Transition("a", "b", type, S, 1f, 1f, bounce, d)).at(4 + i / 30.0)) {
+            assertTrue("$type $i", x.alpha in 0f..1f && x.black in -1f..1f && x.blur in 0f..0.9f && x.effects.all { it.amount in 0f..1f } && (x.reveal?.progress ?: 0f) in 0f..1f)
+        }
+        val slides = (0 until 60).map { two(Transition("a", "b", TransitionType.SLIDE, S, curve = bounce)).at(4 + it / 30.0) }
+        assertTrue("Melewati tujuannya", slides.any { it[1].slide < -0.01f }); assertTrue("Celahnya diisi cermin", slides.all { (a, b) -> a.mirror == a.slide > 0 && b.mirror == b.slide < 0 })
+    }
+
+    @Test fun `transisi yang bisa diarahkan`() {
+        for (d in Direction.entries) {
+            val (a, b) = two(Transition("a", "b", TransitionType.SLIDE, S, direction = d)).at(4.5)
+            near(d.x * 0.25f, a.slide); near(d.y * 0.25f, a.rise); near(d.x * -0.75f, b.slide); near(d.y * -0.75f, b.rise)
+            val (c, e) = two(Transition("a", "b", TransitionType.WHIP, S, 0.5f, 1f, direction = d)).at(5.0)
+            near(d.x * 0.5f, c.slide); near(d.y * -0.5f, e.rise); assertTrue(c.mirror && e.mirror && (abs(c.sweepX) > 0.5f) == (d.x != 0) && (abs(c.sweepY) > 0.5f) == (d.y != 0))
+            assertEquals(Reveal(d.x, d.y, 0.25f, 0.1f, hide = false), two(Transition("a", "b", TransitionType.WIPE, S, direction = d)).at(4.5)[1].reveal)
+        }
+        assertEquals(Reveal(0, 0, 0.25f, 0.1f, hide = false), two(Transition("a", "b", TransitionType.CIRCLE, S)).at(4.5)[1].reveal)
+        val (a, b) = two(Transition("a", "b", TransitionType.SPIN, S, 0.5f, 0.5f)).at(5.0); near(90f, a.turn); near(-90f, b.turn); assertTrue(a.sweepTurn > 20f)
+        near(-1f, two(Transition("a", "b", TransitionType.FADE_WHITE, S)).at(5.0).single().black); near(1f, two(Transition("a", "b", TransitionType.FADE_BLACK, S)).at(5.0).single().black)
     }
 
     @Test fun `transisi efek memotong di tengah dan memuncak di sana`() {

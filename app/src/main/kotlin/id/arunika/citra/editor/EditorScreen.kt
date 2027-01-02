@@ -99,7 +99,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
         Transport(s, s.proxies.values.firstOrNull(), false)
         TimelineView(s, app.renderer, compact, Modifier.height(if (compact) slim else if (panel != null) 196.dp else 280.dp))
         HorizontalDivider(color = Citra.Control)
-        if (panel != null) PanelHost(app, s, panel, Modifier.height(if (panel == Panel.KEYFRAME) 306.dp else 252.dp)) else Tools(s)
+        if (panel != null) PanelHost(app, s, panel, Modifier.height(if (panel == Panel.KEYFRAME) (config.screenHeightDp * 0.4f).dp.coerceIn(306.dp, 352.dp) else 252.dp)) else Tools(s)
     } else Column(Modifier.fillMaxSize()) {
         // Preview di kiri selebar yang diperlukan videonya, supaya sisanya dipakai timeline.
         val side = ((config.screenHeightDp - 130) * s.project.width / s.project.height + 16).dp.coerceAtMost((config.screenWidthDp * 0.42f).dp).coerceAtLeast(312.dp)
@@ -238,6 +238,7 @@ private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra
             } else if (s.project.fitsMain(l)) Tool(Icons.Down, "To main track") { s.run { it.toMain(s.compId, l.id, l.start) } }
             if (l.hasSpeed) Tool(Icons.Speed, "Speed") { open(Panel.SPEED) }
             if (s.comp.next(l.id, s.project.fps) != null) Tool(Icons.Transition, "Transition") { open(Panel.TRANSITION) }
+            if (l.supports(Panel.SCENES)) Tool(Icons.Scenes, "Scenes") { open(Panel.SCENES) }
             if (l.supports(Panel.AUDIO)) Tool(Icons.Volume, "Audio") { open(Panel.AUDIO) }
             if (l.type == LayerType.VIDEO && s.project.hasSound(l)) Tool(Icons.Music, "Detach audio") { s.playing = false; s.detachAudio() }
             if (l.supports(Panel.TRANSFORM)) Tool(Icons.Size, "Transform") { open(Panel.TRANSFORM) }

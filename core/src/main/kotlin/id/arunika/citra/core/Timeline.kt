@@ -278,14 +278,16 @@ fun Project.addLayer(compId: String, layer: Layer): Project = edit(compId) { c -
     c.copy(layers = c.layers + if (top == null) layer else layer.copy(row = top.first().rowId))
 }
 
-fun Project.setTransition(compId: String, leftId: String, type: TransitionType?, duration: Long, strength: Float = 0.5f, blur: Float = 0f): Project {
+fun Project.setTransition(
+    compId: String, leftId: String, type: TransitionType?, duration: Long, strength: Float = 0.5f, blur: Float = 0f, curve: Curve? = null, direction: Direction = Direction.LEFT,
+): Project {
     val c = composition(compId)
     val left = c.require(leftId)
     val right = c.next(leftId, fps) ?: throw EditRejected("A transition needs two clips side by side on the same track.")
     if (type != null && maxTransition(left, right) < frame) throw EditRejected("These clips are too short for a transition.")
     return edit(compId) { k ->
         val rest = k.transitions.filterNot { it.leftId == leftId }
-        k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps), strength, blur))
+        k.copy(transitions = if (type == null) rest else rest + Transition(leftId, right.id, type, roundToFrame(duration, fps), strength, blur, curve, direction))
     }
 }
 
@@ -297,7 +299,7 @@ fun Project.removeMarker(compId: String, id: String): Project =
     edit(compId) { c -> c.copy(markers = c.markers.filterNot { it.id == id }) }
 
 /**
- * Titik yang bisa ditempeli saat [exceptId] digeser atau di-trim: tepi klip dan layer, ketukan musik yang ditandai, marker,
+ * Titik yang bisa ditempeli saat [exceptId] digeser atau di-trim: tepi klip dan layer, ketukan dan scene yang ditandai, marker,
  * awal proyek, dan [extra] (misalnya playhead). Kalau itu klip utama, klip setelahnya dan
  * layer yang menempel di sana ikut bergeser bersama tepinya, jadi tidak bisa dijadikan patokan.
  */
@@ -306,7 +308,7 @@ fun Project.snapPoints(compId: String, exceptId: String, extra: List<Long> = emp
     val after = c.mainTrack.dropWhile { it.id != exceptId }.drop(1).map { it.id }.toSet()
     val moving = after + exceptId
     val still = c.all.filter { it.id !in moving && !(layersFollowClips && it.anchorClipId in after) }
-    return (still.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) + marksOf(it) } + c.markers.map { it.time } + extra + 0L).distinct()
+    return (still.flatMap { listOf(c.startOf(it.id, fps), c.endOf(it.id, fps)) + marksOf(it.copy(start = c.startOf(it.id, fps))) } + c.markers.map { it.time } + extra + 0L).distinct()
 }
 
 fun snap(t: Long, points: List<Long>, threshold: Long): Long =

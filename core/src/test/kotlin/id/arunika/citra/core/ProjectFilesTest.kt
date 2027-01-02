@@ -27,7 +27,7 @@ fun everything(id: String = "semua"): Project {
     val root = Composition(
         "utama", "Utama",
         mainTrack = listOf(
-            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
+            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, sceneMarks = true, chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
             layer("gambar", LayerType.IMAGE).copy(mediaId = "gambar", keyframes = keys),
             layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
         ),
@@ -37,22 +37,27 @@ fun everything(id: String = "semua"): Project {
             layer("garis", LayerType.LINE).copy(shape = ShapeStyle(ShapeKind.LINE, null, 0x00ABCDEF, 0.01f)),
         ) + ShapeKind.entries.map { layer("bentuk$it", LayerType.SHAPE).copy(shape = ShapeStyle(it, 0x80102030, 0xFF000001, 0.5f)) } +
             TextAlign.entries.map { layer("teks$it", LayerType.TEXT).copy(text = TextStyle("Halo \"dunia\" \\ 🎬\n", "f1", 0.07f, 0xCC112233, it, 0.01f, 0x00000000, true, true, true)) },
-        transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)) +
-            TransitionType.entries.drop(3).map { Transition("x", "y", it, 3, 0.9f, 0.7f) },
+        transitions = listOf(Transition("video", "gambar", TransitionType.CROSSFADE, S, curve = Curve.Bezier(0.2f, -0.4f, 0.7f, 1.3f)), Transition("gambar", "isi", TransitionType.FADE_BLACK, 1), Transition("x", "y", TransitionType.SLIDE, 2)) +
+            TransitionType.entries.drop(3).map { Transition("x", "y", it, 3, 0.9f, 0.7f, direction = Direction.entries[it.ordinal % 4]) },
         markers = listOf(Marker("m1", 3 * S, "Ketukan 1"), Marker("m2", 4 * S, "", 0xFF9C86E0)),
     )
     return Project(
         id, "Semua jenis", 2520, 1080, 25, "utama", listOf(root, inner),
         listOf(
-            Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true),
+            Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true, scenes = listOf(S, 90 * S + 7)),
             Media("gambar", MediaType.IMAGE, "b.png", "content://b"), Media("musik", MediaType.AUDIO, "c.mp3", "content://c", 45 * S, hasAudio = true, beats = listOf(S / 7, S, 2 * S + 1)),
         ),
         listOf(FontFile("f1", "Huruf", "fonts/ab")), layersFollowClips = false, createdAt = 1_798_675_200_000, updatedAt = 1_798_675_200_123,
     )
 }
 
+/** Isi yang sama tanpa hal yang baru ada di versi 4. */
+private fun Project.asVersion3() = copy(media = media.map { it.copy(scenes = null) }, compositions = compositions.map { c ->
+    c.copy(transitions = c.transitions.filter { it.type <= TransitionType.FILM }.map { it.copy(curve = null, direction = Direction.LEFT) }).mapLayers { it.copy(sceneMarks = false) }
+})
+
 /** Isi yang sama tanpa hal yang baru ada di versi 3. */
-private fun Project.asVersion2() = copy(media = media.map { it.copy(beats = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(beatStep = 0, beatShift = 0) } })
+private fun Project.asVersion2() = asVersion3().run { copy(media = media.map { it.copy(beats = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(beatStep = 0, beatShift = 0) } }) }
 
 /** Isi yang sama tanpa hal yang baru ada di versi 2. */
 private fun Project.asVersion1() = asVersion2().run { copy(compositions = compositions.map { c -> c.copy(transitions = c.transitions.take(3)).mapLayers { it.copy(row = "", effects = emptyList()) } }) }
@@ -105,7 +110,11 @@ class ProjectFilesTest {
     }
 
     @Test fun `file versi 3 yang sudah tersimpan tetap terbaca`() {
-        val text = saved("project-v3.json")
+        assertEquals(everything().asVersion3(), decodeProject(saved("project-v3.json")))
+    }
+
+    @Test fun `file versi 4 yang sudah tersimpan tetap terbaca`() {
+        val text = saved("project-v4.json")
         assertEquals(everything(), decodeProject(text))
         assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
     }

@@ -18,6 +18,7 @@ import id.arunika.citra.core.Mask
 import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
+import id.arunika.citra.core.Reveal
 import id.arunika.citra.core.adjustmentAt
 import id.arunika.citra.core.clock
 import id.arunika.citra.core.effect
@@ -27,6 +28,7 @@ import id.arunika.citra.core.valueAt
 import id.arunika.citra.render.Box
 import id.arunika.citra.render.Renderer
 import id.arunika.citra.render.colorMatrix
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
@@ -198,11 +200,12 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         GLES30.glUniform1f(s["uPad"], pad)
         GLES30.glUniformMatrix4fv(s["uTex"], 1, false, matrix, 0)
         GLES30.glUniform1f(s["uAlpha"], alpha.coerceIn(0f, 1f))
-        GLES30.glUniform1f(s["uBlack"], item?.black?.coerceIn(0f, 1f) ?: 0f)
+        GLES30.glUniform1f(s["uBlack"], item?.black?.coerceIn(-1f, 1f) ?: 0f)
+        reveal(s, item?.reveal)
         key(s, item?.layer?.chromaKey)
         mask(s, item?.layer?.mask, b)
         color(s, item?.let { it.layer.adjustmentAt(it.local) })
-        effects(s, item, b.w + 2 * pad, b.h + 2 * pad)
+        effects(s, item, b, b.w + 2 * pad, b.h + 2 * pad)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
     }
 
@@ -227,19 +230,32 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
         GLES30.glUniform1i(s["uInvert"], if (m.inverted) 1 else 0)
     }
 
-    private fun effects(s: Program, item: DrawItem?, w: Float, h: Float) {
+    private fun reveal(s: Program, r: Reveal?) {
+        GLES30.glUniform4f(s["uReveal"], r?.x?.toFloat() ?: 0f, r?.y?.toFloat() ?: 0f, r?.progress ?: 0f, if (r == null) 0f else if (r.hide) -1f else 1f)
+        GLES30.glUniform1f(s["uSoft"], (r?.soft ?: 0f).coerceAtLeast(0.002f))
+    }
+
+    private fun effects(s: Program, item: DrawItem?, b: Box, w: Float, h: Float) {
         fun of(t: EffectType) = item?.effect(t)?.amount ?: 0f
         fun clock(vararg t: EffectType) = item?.let { i -> (i.clock * (t.firstNotNullOfOrNull(i::effect)?.speed ?: 1f)).mod(60.0).toFloat() } ?: 0f
-        val on = item != null && (item.blur > 0f || item.mirror || item.effects.any { it.type != EffectType.SHAKE && it.amount > 0f })
+        val swept = item != null && (item.blur > 0f || item.sweepX != 0f || item.sweepY != 0f || item.sweepTurn != 0f)
+        val on = item != null && (swept || item.mirror || item.effects.any { it.type != EffectType.SHAKE && it.amount > 0f })
         val blur = if (!on) 0f else maxOf(item.blur, of(EffectType.ZOOM_BLUR) * 0.4f)
         // Tepi gambar yang tidak memenuhi kanvas ikut kabur ke luar kotaknya. Selain itu, yang di luar gambar diisi cerminannya.
-        val soft = item != null && item.blur > 0f && !item.mirror
-        // Zoom paling besar 3 kali, jadi gambar yang paling kecil pun tetap menutup kanvas.
-        GLES30.glUniform1f(s["uGrow"], if (soft) 1 / (1 - blur / 2) else if (item?.mirror == true && item.zoom < 1f) 3.1f else 1f)
+        val soft = swept && !item!!.mirror
+        // Arah gesernya dihitung di gambar yang belum diputar.
+        val lean = Math.toRadians(-b.rotation.toDouble())
+        val dx = (item?.sweepX ?: 0f) * width
+        val dy = (item?.sweepY ?: 0f) * height
+        val sweepX = ((dx * cos(lean) - dy * sin(lean)) / w).toFloat()
+        val sweepY = ((dx * sin(lean) + dy * cos(lean)) / h).toFloat()
+        // Cerminannya dibuat cukup luas untuk zoom, geseran, dan putaran terjauh. Yang di luar kanvas tidak digambar GPU.
+        GLES30.glUniform1f(s["uGrow"], if (item?.mirror == true) 9.1f else if (soft) 1 / (1 - blur / 2) + max(abs(sweepX), abs(sweepY)) + (if (item!!.sweepTurn != 0f) 0.8f else 0f) else 1f)
         GLES30.glUniform1i(s["uFx"], if (on) 1 else 0)
         if (!on) return
         GLES30.glUniform1i(s["uMirror"], if (soft) 0 else 1)
         GLES30.glUniform2f(s["uZoomBlur"], 1 - blur / 2, 1 + blur / 2)
+        GLES30.glUniform2f(s["uSweep"], sweepX, sweepY); GLES30.glUniform1f(s["uSpin"], Math.toRadians(item?.sweepTurn?.toDouble() ?: 0.0).toFloat())
         GLES30.glUniform2f(s["uArea"], w / height, h / height)
         GLES30.glUniform3f(s["uClock"], clock(EffectType.GLITCH), clock(EffectType.FILM, EffectType.GRAIN), clock(EffectType.VHS))
         GLES30.glUniform1f(s["uChroma"], of(EffectType.CHROMATIC)); GLES30.glUniform1f(s["uGlitch"], of(EffectType.GLITCH))

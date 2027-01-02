@@ -8,9 +8,11 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 
 - **Video dan musik dari HP**: arah rekaman, durasi, dan suaranya dibaca dari file, lalu gambar kecil dan gelombang suaranya muncul di timeline. File yang hilang ditandai dan bisa diganti
 - **Preview** digambar GPU dengan video dan suara asli, dan gambarnya mengikuti jam suara. Video di atas 720p dibuatkan salinan 540p (proxy) di latar belakang supaya tetap lancar. Proxy bisa dihapus dari Settings
-- **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, transisi (termasuk zoom dengan motion blur), marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
+- **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
 - **Ketukan musik**: ketukan di klip musik dicari otomatis lalu ditandai. Klip yang digeser atau di-trim menempel ke tandanya, dan semua potongan di track utama bisa dipindah ke ketukan terdekat sekaligus
-- **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna, dengan 5 kurva jadi dan grafik yang bisa digeser
+- **Pergantian scene**: potongan di dalam video dicari otomatis lalu ditandai, dan klipnya bisa dipotong di semua tanda sekaligus
+- **Transisi**: 17 jenis, termasuk zoom, whip pan, dan spin dengan motion blur. Arah, kekuatan, dan cepat lambatnya bisa diatur
+- **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna. Mengubah nilainya langsung membuat keyframe, dengan 5 kurva jadi dan grafik yang bisa digeser
 - **Teks, shape, dan garis**, termasuk font TTF atau OTF milik sendiri, bold, italic, dan underline
 - **Warna**: brightness, contrast, saturation, temperature, hue, HSL untuk 8 kelompok warna, adjustment layer, terapkan ke semua, serta salin dan tempel
 - **Efek**: shake, chromatic aberration, glitch, retro film, VHS, zoom blur, pixelate, grain, dan vignette

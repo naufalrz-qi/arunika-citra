@@ -52,6 +52,7 @@ object Icons {
     val Layers = icon("M12,4 L21,9 L12,14 L3,9z M4,13.5 L12,18 L20,13.5")
     val Group = icon("M4,8 V4 H8 M16,4 H20 V8 M20,16 V20 H16 M8,20 H4 V16 M8,8 H16 V16 H8z")
     val Open = icon("M4,7 V19 H20 V9 H12 L10,7z M12,12 V16 M10,14 H14")
+    val Scenes = icon("M3,6 H9 V18 H3z M12,3 V21 M15,6 H21 V18 H15z")
     val Flag = icon("M6,21 V4 M6,4 H18 L15,8.5 L18,13 H6")
     val Eye = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M12,9.5 a2.5,2.5 0 1,0 0.01,0z")
     val EyeOff = icon("M2.5,12 C6,6 18,6 21.5,12 C18,18 6,18 2.5,12z M5,20 L19,4")

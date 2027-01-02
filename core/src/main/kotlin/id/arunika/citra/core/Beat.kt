@@ -179,10 +179,11 @@ class BeatFinder(rate: Int) {
 }
 
 /**
- * Ketukan yang ditandai di klip suara ini, dalam waktu timeline dan tepat di batas frame. [Layer.beatStep] dan [Layer.beatShift]
+ * Ketukan atau pergantian scene yang ditandai di klip ini, dalam waktu timeline dan tepat di batas frame. [Layer.beatStep] dan [Layer.beatShift]
  * dihitung per setengah ketukan, supaya tempo yang terbaca setengahnya dan ketukan yang jatuh di sela tetap bisa dibetulkan.
  */
 fun Project.marksOf(l: Layer): List<Long> {
+    if (l.type == LayerType.VIDEO && l.sceneMarks) return sceneMarks(l)
     val beats = media(l.mediaId)?.beats.orEmpty()
     if (l.type != LayerType.AUDIO || l.beatStep <= 0 || beats.isEmpty()) return emptyList()
     val halves = beats.zipWithNext { a, b -> listOf(a, (a + b) / 2) }.flatten() + beats.last()

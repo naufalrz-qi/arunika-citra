@@ -186,6 +186,13 @@ fun Layer.clearKeys(group: PropGroup): Layer = copy(keyframes = keyframes.filter
 internal fun Layer.shiftKeys(delta: Long): Layer =
     if (delta == 0L) this else copy(keyframes = keyframes.map { it.copy(time = it.time + delta) })
 
+/** Kecepatan di [x]. Kurva lurus selalu 1. */
+internal fun Curve.slope(x: Double): Double {
+    val from = (x - 0.01).coerceAtLeast(0.0)
+    val to = (x + 0.01).coerceAtMost(1.0)
+    return (at(to) - at(from)) / (to - from)
+}
+
 private data class P(val x: Double, val y: Double)
 private fun mix(a: P, b: P, u: Double) = P(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u)
 
