@@ -42,7 +42,7 @@ class EdgeTest : Shots() {
     @Test fun `klip satu jam di zoom terbesar tidak crash`() {
         app.create(newProject("Panjang", 1080, 1920, 30))
         val m = SAMPLE_VIDEOS[0].copy(duration = 3600 * SECOND)
-        s.add(s.project.withMedia(m).layerFrom(m), true, m); s.zoom = 600f
+        s.add(listOf(m), true); s.zoom = 600f
         for (at in listOf(0L, 1800L, 3599L)) { s.seek(at * SECOND); shot("51-satu-jam") }
         assertEquals(3600L * 30, frames(s.comp.mainTrack[0]))
     }
@@ -99,7 +99,7 @@ class EdgeTest : Shots() {
 
     private fun video(): Layer {
         app.create(newProject("Keyframe", 1080, 1920, 30)); val m = SAMPLE_VIDEOS[0]
-        s.add(s.project.withMedia(m).layerFrom(m), true, m); s.seek(0); return s.selected!!
+        s.add(listOf(m), true); s.seek(0); return s.selected!!
     }
 
     @Test fun `keyframe setelah ganti kecepatan bisa dipilih dan dihapus`() {

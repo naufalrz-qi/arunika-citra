@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,9 +56,9 @@ import id.arunika.citra.Screen
 import id.arunika.citra.Unreadable
 import id.arunika.citra.core.FPS_CHOICES
 import id.arunika.citra.core.LayerType
+import id.arunika.citra.core.Project
 import id.arunika.citra.core.canvasSize
 import id.arunika.citra.core.count
-import id.arunika.citra.core.Project
 import id.arunika.citra.core.floorToFrame
 import id.arunika.citra.newProject
 import id.arunika.citra.render.Renderer
@@ -88,7 +89,7 @@ fun ProjectsScreen(app: AppModel) = Column(Modifier.fillMaxSize()) {
 @Composable
 private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
     var menu by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf("") }
+    var dialog by rememberSaveable { mutableStateOf("") }
     Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ${p.name}") { app.open(p) }.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(76.dp), Alignment.Center) { Thumbnail(app.renderer, p) }
@@ -121,7 +122,7 @@ private fun ProjectRow(app: AppModel, p: Project, modifier: Modifier) {
 /** Proyek dari versi yang lebih baru tidak diberi tombol hapus, karena masih bisa dibuka setelah aplikasinya diperbarui. */
 @Composable
 private fun UnreadableRow(app: AppModel, u: Unreadable, modifier: Modifier) {
-    var asking by remember { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(false) }
     Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(u.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -182,9 +183,9 @@ fun ScreenBar(title: String, onBack: () -> Unit) = Row(
 
 @Composable
 fun CreateScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) {
-    var name by remember { mutableStateOf("Project ${app.projects.size + 1}") }
-    var size by remember { mutableStateOf<Pair<Int, Int>?>(RATIOS[0].second) }
-    var fps by remember { mutableIntStateOf(30) }
+    var name by rememberSaveable { mutableStateOf("Project ${app.projects.size + 1}") }
+    var size by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(RATIOS[0].second) }
+    var fps by rememberSaveable { mutableIntStateOf(30) }
 
     ScreenBar("New project") { app.back() }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -209,9 +210,9 @@ fun CreateScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) {
 /** Rasio jadi, atau ukuran bebas dalam piksel maupun rasio. [onSize] menerima null selama isiannya belum sah. */
 @Composable
 fun CanvasPicker(initial: Pair<Int, Int>, onSize: (Pair<Int, Int>?) -> Unit) = Column {
-    var ratio by remember { mutableIntStateOf(RATIOS.indexOfFirst { it.second == initial }.let { if (it < 0) RATIOS.size else it }) }
-    var w by remember { mutableStateOf("${initial.first}") }
-    var h by remember { mutableStateOf("${initial.second}") }
+    var ratio by rememberSaveable { mutableIntStateOf(RATIOS.indexOfFirst { it.second == initial }.let { if (it < 0) RATIOS.size else it }) }
+    var w by rememberSaveable { mutableStateOf("${initial.first}") }
+    var h by rememberSaveable { mutableStateOf("${initial.second}") }
     val custom = ratio == RATIOS.size
     val typed = canvasSize(w, h)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

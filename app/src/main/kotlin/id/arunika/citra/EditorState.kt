@@ -75,6 +75,9 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
 
     fun seek(t: Long) { playhead = t.coerceIn(0, duration) }
 
+    /** Menggulir selama jari menahan klip di tepi layar. Ujung timeline bisa ikut memendek, dan baru dirapikan oleh [done]. */
+    fun glide(t: Long) { playhead = t.coerceIn(0, maxOf(duration, playhead)) }
+
     /** Playhead jatuh tepat di awal frame, supaya split dan keyframe sesuai dengan gambar yang terlihat. */
     fun seekFrame(t: Long) = seek(roundToFrame(t, project.fps))
 
@@ -164,13 +167,29 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
         history = history.commit(p); settle(); panel = null; select(layer)
     }
 
-    fun add(layer: Layer, main: Boolean, media: Media? = null, openPanel: Panel? = null) {
-        run { p ->
-            val q = media?.let { p.withMedia(it) } ?: p
-            if (main) q.addClip(compId, layer, insertIndex()) else q.addLayer(compId, layer.copy(start = now))
-        }
+    /** Layer baru di playhead. */
+    fun add(layer: Layer, openPanel: Panel? = null) {
+        run { it.addLayer(compId, layer.copy(start = now)) }
         multiSelect = false; selection = setOf(layer.id); panel = openPanel
-        if (main) seekFrame(comp.startOf(layer.id, project.fps))
+    }
+
+    /** Semua [files] masuk berurutan mulai dari playhead, dalam satu langkah undo. Di luar track utama, setiap file mendapat barisnya sendiri. */
+    fun add(files: List<Media>, main: Boolean) {
+        val new = mutableListOf<Layer>()
+        run { p ->
+            val index = insertIndex()
+            var start = now
+            files.fold(p) { q, picked ->
+                // File yang sudah ada di proyek tidak dicatat dua kali.
+                val m = q.media.find { it.uri == picked.uri } ?: picked
+                val l = q.layerFrom(m, start)
+                start += l.duration(p.fps); new += l
+                q.withMedia(m).let { if (main && m.type != MediaType.AUDIO) it.addClip(compId, l, index + new.lastIndex) else it.addLayer(compId, l) }
+            }
+        }
+        // Yang terpilih satu klip saja, karena alat untuk banyak klip berbeda.
+        multiSelect = false; selection = setOfNotNull(new.singleOrNull()?.id); panel = null
+        if (comp.isMain(new.first().id)) seekFrame(comp.startOf(new.first().id, project.fps))
     }
 
     /** Klip baru masuk setelah klip yang ada di playhead, atau di akhir. */

@@ -129,13 +129,13 @@ fun SettingsScreen(app: AppModel) = Column(Modifier.fillMaxSize().imePadding()) 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(28.dp)) {
         if (e != null) Section("Project “${e.project.name}”") {
             val size = e.project.width to e.project.height
-            var picking by remember { mutableStateOf(false) }
+            var picking by rememberSaveable { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { picking = !picking }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Canvas size", Modifier.weight(1f))
                 Text("${size.first} × ${size.second}", color = Citra.Sun)
             }
             if (picking) {
-                var next by remember { mutableStateOf<Pair<Int, Int>?>(size) }
+                var next by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(size) }
                 CanvasPicker(size) { next = it }
                 Text("Layers keep their arrangement and scale to fit.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = Citra.Dim)
                 Wide("Apply canvas size", enabled = next != null && next != size) { next?.let { (w, h) -> e.run { it.resized(w, h) } }; picking = false }

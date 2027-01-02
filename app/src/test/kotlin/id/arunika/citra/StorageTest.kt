@@ -82,7 +82,7 @@ class StorageTest : Shots() {
         app.rename(app.projects[0], " Nama lain "); app.duplicate(app.projects[0]); app.delete(app.projects.first { it.name == "Beach reel" }.id); app.leave()
         assertEquals(setOf("Nama lain", "Nama lain copy", "Animated title", "Event recap"), disk().toSet())
         assertEquals("Yang terakhir diubah di atas", "Nama lain", disk().first { it != "Nama lain copy" })
-        val copy = app.projects[1]; app.open(copy); s.add(textLayer("Hanya di salinan", 0), main = false); app.back(); app.leave()
+        val copy = app.projects[1]; app.open(copy); s.add(textLayer("Hanya di salinan", 0)); app.back(); app.leave()
         assertEquals(listOf(0, 1), listOf(id, copy.id).map { saved(it)!!.root.layers.size })
     }
 
@@ -92,7 +92,7 @@ class StorageTest : Shots() {
         val added = app.assets.readFont(ui.activity.contentResolver, Uri.fromFile(font), path, file)
         val photo = File(ui.activity.cacheDir, "foto.png").apply { writeBytes(File(Uri.parse(SAMPLE_IMAGES[0].uri).path!!).readBytes()) }
         val (media, bitmap) = app.assets.readImage(ui.activity.contentResolver, Uri.fromFile(photo)); app.assets.bitmaps[media.uri] = bitmap
-        s.run { it.copy(fonts = it.fonts + added) }; s.add(textLayer("Font sendiri", 0, style = TextStyle("", added.id)), main = false); s.add(s.project.layerFrom(media), main = true, media)
+        s.run { it.copy(fonts = it.fonts + added) }; s.add(textLayer("Font sendiri", 0, style = TextStyle("", added.id))); s.add(listOf(media), main = true)
         val id = s.project.id; app.back(); app.duplicate(app.projects[0]); app.leave()
 
         val again = reopened(); val p = again.projects.first { it.id == id }; val copy = again.projects.first { it.name == "Beach reel copy" }

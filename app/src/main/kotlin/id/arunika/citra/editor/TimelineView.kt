@@ -1,5 +1,6 @@
 package id.arunika.citra.editor
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,13 +40,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -86,19 +92,22 @@ import id.arunika.citra.ui.Citra
 import id.arunika.citra.ui.Icons
 import id.arunika.citra.ui.clock
 import id.arunika.citra.ui.shortSeconds
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val RULER = 28.dp
 /** Angka waktu ada di atas garis ini, dan playhead mulai di bawahnya, jadi angkanya tidak tertutup. */
 private val HEAD = 16.dp
-private val MAIN = 52.dp
-private val ROW = 32.dp
+private val MAIN = 56.dp
+private val ROW = 36.dp
 private val HANDLE = 22.dp
 /** Track utama sebagai petunjuk saat satu layer sedang diedit. */
 val SLIM = 28.dp
 private const val ON_MAIN = -1
 /** Blok yang diangkat sedikit lebih tinggi. */
 private const val LIFTED = 1.08f
+/** Latar baris, supaya setiap baris tetap terlihat walaupun isinya sedang di luar layar. */
+private val LANE = Color(0xFF1F1F1F)
 private val MISSING = Color(0xFF6B4040)
 private val RULER_STEPS = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0)
 
@@ -107,6 +116,7 @@ private val RULER_STEPS = listOf(0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0,
 private class Scale(val s: EditorState, val density: Float) {
     var width by mutableFloatStateOf(0f)
     var carried by mutableStateOf<Carried?>(null)
+    var sorting by mutableStateOf<Sorting?>(null)
     val perSecond: Float get() = s.zoom * density
     fun px(t: Long): Float = (t.toDouble() / SECOND * perSecond).toFloat()
     fun time(px: Float): Long = (px.toDouble() / perSecond * SECOND).toLong()
@@ -119,15 +129,47 @@ private class Scale(val s: EditorState, val density: Float) {
     /** Lebar bagian kiri blok yang tidak digambar karena ada di luar layar. */
     fun hidden(start: Long): Float = left(start) - x(start)
     val snapRange: Long get() = time(9 * density)
+
+    /** Arah gulir selama jari menahan klip di tepi layar: -1 ke kiri, 1 ke kanan, 0 diam. */
+    var side by mutableIntStateOf(0)
+        private set
+    /** Seberapa dalam jari masuk ke tepi, 0 sampai 1. */
+    var depth = 0f
+        private set
+    /** Menggulir sejauh sekian piksel. Hasilnya false kalau sudah mentok. */
+    var pull: (Float) -> Boolean = { false }
+        private set
+
+    /** Dipanggil setiap jari bergerak. Jari yang sejak awal ada di tepi baru menggulir kalau memang digeser ke arah itu. */
+    fun reach(finger: Float, moved: Float, pull: (Float) -> Boolean) {
+        val zone = 48 * density
+        val near = if (moved < 0) finger else width - finger
+        depth = (1 - near / zone).coerceIn(0.15f, 1f)
+        this.pull = pull
+        side = if (near > zone || abs(moved) < 8 * density) 0 else if (moved < 0) -1 else 1
+    }
+
+    fun glide(px: Float): Float { val from = s.playhead; s.glide(from + time(px)); return px(s.playhead - from) }
+
+    fun rest() { side = 0; carried = null; sorting = null }
 }
 
 /** Blok yang sedang dibawa keluar dari barisnya: [down] piksel dari tempat asal, dan akan mulai di [start] kalau dilepas di batas baris [line]. */
 private class Carried(val id: String, val start: Long, val down: Float, val line: Int)
 
+/**
+ * Klip [id] di track utama sedang diurutkan. Semua klip menjadi kotak selebar [tile], supaya klip yang panjang pun bisa dibawa
+ * dari ujung ke ujung. [left] adalah tepi kiri deretannya.
+ */
+private class Sorting(val id: String, val tile: Float, val left: Float, val finger: Float) {
+    fun x(id: String, place: Float): Float = if (id == this.id) finger - tile / 2 else left + place * tile
+}
+
 /** Hanya bagian yang terlihat yang diukur. Klip panjang bisa ratusan ribu piksel, melebihi batas ukuran Compose. */
-private fun Modifier.span(scale: Scale, start: Long, length: Long): Modifier = layout { block, space ->
-    val left = scale.left(start).roundToInt()
-    val width = (scale.right(start + length).roundToInt() - left).coerceAtLeast(0)
+private fun Modifier.span(scale: Scale, start: Long, length: Long, tile: () -> Float? = { null }): Modifier = layout { block, space ->
+    val slot = tile()
+    val left = (slot ?: scale.left(start)).roundToInt()
+    val width = if (slot != null) scale.sorting!!.tile.roundToInt() else (scale.right(start + length).roundToInt() - left).coerceAtLeast(0)
     val placed = block.measure(Constraints.fixed(width, space.maxHeight))
     layout(space.maxWidth, space.maxHeight) { placed.place(left, 0) }
 }
@@ -172,23 +214,24 @@ fun TimelineView(s: EditorState, renderer: Renderer, compact: Boolean, modifier:
                 if (!c.isMain(shown.id) && c.mainTrack.isNotEmpty()) TrackRow(SLIM) { for (l in c.mainTrack) key(l.id) { Ghost(s, scale, renderer, l) } }
             } else Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.zIndex(if (scale.carried?.id == l.id) 1f else 0f)) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
-                TrackRow(MAIN, Modifier.background(Citra.Base)) {
+                for (l in c.layers.asReversed()) if (l.type != LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.zIndex(if (scale.carried?.id == l.id) 1f else 0f).unlessSorting(scale, 0.3f), LANE) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false); Away(s, scale, l) } }
+                TrackRow(MAIN, lane = Citra.Raised) {
                     for (l in c.mainTrack) key(l.id) { LayerBlock(s, scale, renderer, l, true) }
                     for ((i, l) in c.mainTrack.withIndex()) c.mainTrack.getOrNull(i + 1)?.let { key(l.id) { TransitionButton(s, scale, l, it, c.endOf(l.id, fps)) } }
                     for (l in c.mainTrack) key(l.id) { Handles(s, scale, l, true) }
                     if (c.mainTrack.isEmpty()) EmptyTrack(scale)
                     scale.carried?.takeIf { it.line != ON_MAIN }?.let { Box(Modifier.offset(y = ROW * -it.line - 2.5.dp).fillMaxWidth().height(2.dp).background(Citra.Bright)) }
                 }
-                for (l in c.layers) if (l.type == LayerType.AUDIO) key(l.id) { TrackRow(ROW) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false) } }
+                for (l in c.layers) if (l.type == LayerType.AUDIO) key(l.id) { TrackRow(ROW, Modifier.unlessSorting(scale, 0.3f), LANE) { LayerBlock(s, scale, renderer, l, false); Handles(s, scale, l, false); Away(s, scale, l) } }
                 Spacer(Modifier.height(10.dp))
             }
         }
         KeepMainVisible(s, scroll)
+        EdgeScroll(scale)
         s.snapLine?.let { t -> Box(Modifier.offset { IntOffset(scale.x(t).roundToInt(), 0) }.width(1.dp).fillMaxHeight().background(Citra.Bright)) }
         // Tepi gelapnya membuat garis tetap terlihat di atas klip yang warnanya terang.
-        Box(Modifier.align(Alignment.TopCenter).padding(top = HEAD).width(4.dp).fillMaxHeight().background(Citra.Surround.copy(alpha = 0.55f)).padding(horizontal = 1.dp).background(Citra.Sun))
-        Canvas(Modifier.align(Alignment.TopCenter).offset(y = HEAD - 1.dp).size(13.dp, 11.dp)) {
+        Box(Modifier.align(Alignment.TopCenter).unlessSorting(scale, 0f).padding(top = HEAD).width(4.dp).fillMaxHeight().background(Citra.Surround.copy(alpha = 0.55f)).padding(horizontal = 1.dp).background(Citra.Sun))
+        Canvas(Modifier.align(Alignment.TopCenter).unlessSorting(scale, 0f).offset(y = HEAD - 1.dp).size(13.dp, 11.dp)) {
             drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height * 0.45f); lineTo(size.width / 2, size.height); lineTo(0f, size.height * 0.45f); close() }, Citra.Sun)
         }
     }
@@ -211,12 +254,51 @@ private fun KeepMainVisible(s: EditorState, scroll: ScrollState) =
     LaunchedEffect(s.compId, scroll.maxValue) { if (s.selection.isEmpty() && scroll.maxValue in 1 until Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
 
 @Composable
-private fun TrackRow(height: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(modifier.fillMaxWidth().height(height).padding(vertical = 1.5.dp)) { content() }
+private fun TrackRow(height: Dp, modifier: Modifier = Modifier, lane: Color = Color.Transparent, content: @Composable BoxScope.() -> Unit) =
+    Box(modifier.fillMaxWidth().height(height).padding(vertical = 1.5.dp).background(lane), content = content)
+
+/** Yang letaknya menurut waktu diredupkan selama klip diurutkan, karena deretan kotaknya tidak menurut waktu. */
+private fun Modifier.unlessSorting(scale: Scale, alpha: Float) = graphicsLayer { if (scale.sorting != null) this.alpha = alpha }
+
+/** Penunjuk di tepi baris kalau layernya ada di luar layar. Ketuk untuk menuju ke sana. */
+@Composable
+private fun BoxScope.Away(s: EditorState, scale: Scale, l: Layer) {
+    val end = l.start + l.duration(s.project.fps)
+    val edge = 20 * scale.density
+    val side by remember(scale, l.start, end) { derivedStateOf { if (scale.x(end) < edge) -1 else if (scale.x(l.start) > scale.width - edge) 1 else 0 } }
+    if (side == 0 || scale.carried?.id == l.id) return
+    Row(
+        Modifier.align(if (side < 0) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().widthIn(max = 150.dp).clickable { s.playing = false; s.seek(l.start) }
+            .semantics { contentDescription = "Go to ${typeName(l.type)} ${l.name}" }.padding(horizontal = 6.dp),
+        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
+    ) {
+        if (side < 0) Icon(Icons.Prev, null, Modifier.size(14.dp), tint = Citra.Dim)
+        Icon(typeIcon(l.type), null, Modifier.size(16.dp), tint = Citra.of(l.type))
+        Text(l.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall, color = Citra.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (side > 0) Icon(Icons.Next, null, Modifier.size(14.dp), tint = Citra.Dim)
+    }
+}
+
+/** Jari yang menahan klip di tepi layar menggulir timeline, makin lama makin cepat. */
+@Composable
+private fun EdgeScroll(scale: Scale) {
+    val side = scale.side
+    if (side != 0) LaunchedEffect(side) {
+        val first = withFrameNanos { it }
+        var last = first
+        do {
+            val more = withFrameNanos { now ->
+                val speed = (300 + 300 * (now - first) / 1e9f).coerceAtMost(1500f) * scale.depth * scale.density
+                scale.pull(side * speed * (now - last) / 1e9f).also { last = now }
+            }
+        } while (more)
+    }
+}
 
 @Composable
 private fun EmptyTrack(scale: Scale) = Box(
-    Modifier.offset { IntOffset(scale.x(0).roundToInt(), 0) }.fillMaxHeight().width(260.dp).background(Citra.Raised, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp), Alignment.CenterStart,
-) { Text("Main track is empty", style = MaterialTheme.typography.labelMedium, color = Citra.Dim) }
+    Modifier.offset { IntOffset(scale.x(0).roundToInt(), 0) }.fillMaxHeight().width(260.dp).background(Citra.Control, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp), Alignment.CenterStart,
+) { Text("Main track is empty", style = MaterialTheme.typography.labelMedium, color = Citra.Bright) }
 
 @Composable
 private fun Ruler(s: EditorState, scale: Scale) {
@@ -248,7 +330,7 @@ private fun Ruler(s: EditorState, scale: Scale) {
     }
 }
 
-/** Satu klip atau layer. Ketuk untuk memilih, tahan lalu geser untuk memindahkan, juga ke baris lain. [alone] berarti baris lain sedang tidak terlihat. */
+/** Satu klip atau layer. Ketuk untuk memilih, tahan lalu geser untuk memindahkan, juga ke baris lain. [alone] berarti yang lain sedang tidak terlihat. */
 @Composable
 private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, main: Boolean, alone: Boolean = false) {
     val fps = s.project.fps
@@ -261,45 +343,79 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
     var lifted by remember { mutableStateOf(false) }
     val color = if (media?.missing == true) MISSING else Citra.of(l.type)
     val onColor = if (media?.missing == true) Citra.Alert else Citra.OnColor
+    val sorted by remember(scale, main) { derivedStateOf { main && scale.sorting != null } }
+    val place by animateFloatAsState(if (main) s.comp.mainTrack.indexOfFirst { it.id == l.id }.toFloat() else 0f, label = "urutan")
 
     Box(
-        Modifier.span(scale, start, length)
+        Modifier.zIndex(if (lifted) 1f else 0f).span(scale, start, length) { if (main) scale.sorting?.x(l.id, place) else null }
             .graphicsLayer { if (lifted) { scaleY = LIFTED; shadowElevation = 8.dp.toPx(); translationY = carried?.down ?: 0f } }
             .padding(end = 1.dp).clip(RoundedCornerShape(4.dp)).background(color)
             .alpha(if (l.hidden) 0.45f else 1f)
             .clickable(remember { MutableInteractionSource() }, null) { s.select(l.id) }
             .semantics { contentDescription = "${typeName(l.type)} ${l.name}, ${shortSeconds(length)}"; selected = picked }
-            .pointerInput(l.id, main) {
-                var total = 0f
+            // Klip utama yang terlihat sendirian tidak punya tetangga untuk bertukar tempat.
+            .then(if (main && alone) Modifier else Modifier.pointerInput(l.id, main) {
+                // Posisi jari saat menekan, jarak geserannya, dan jarak timeline yang bergulir di bawahnya.
+                var press = 0f
+                var moved = 0f
+                var glided = 0f
                 var down = 0f
                 var from = 0L
                 var grab = 0L
+                var place0 = 0
+                var tile = 0f
+                var left = 0f
+                fun carry() {
+                    val now = s.comp.find(l.id) ?: return
+                    val line = if (alone) null else s.project.lineAt(s.comp, now, down.toDp())
+                    val finger = grab + scale.time(moved + glided)
+                    if (main && line == null) {
+                        scale.carried = null; s.snapLine = null
+                        scale.sorting = Sorting(l.id, tile, left, press + moved)
+                        s.live { it.moveClip(s.compId, l.id, ((press + moved - left) / tile).toInt().coerceAtLeast(0)) }
+                        return
+                    }
+                    scale.sorting = null
+                    val points = s.project.snapPoints(s.compId, l.id, listOf(s.now))
+                    val raw = from + scale.time(moved + glided)
+                    val a = snap(raw, points, scale.snapRange)
+                    val b = snap(raw + now.duration(fps), points, scale.snapRange)
+                    val to = when { a != raw -> a; b != raw + now.duration(fps) -> b - now.duration(fps); else -> raw }
+                    s.snapLine = if (a != raw) a else if (to != raw) b else null
+                    // Klip track utama baru berpindah saat dilepas. Selama dibawa, urutannya kembali seperti semula.
+                    s.live { if (main) it else it.moveLayer(s.compId, l.id, to) }
+                    if (line == ON_MAIN) s.snapLine = s.comp.mainTrack.take(s.project.dropIndex(s.compId, l.id, finger)).sumOf { it.duration(fps) }
+                    scale.carried = line?.let { Carried(l.id, to.coerceAtLeast(0), down, it) }
+                }
+                /** Menggulir deretan kotak, sampai kotak pertama atau terakhirnya terlihat utuh. */
+                fun slide(px: Float): Boolean {
+                    val gap = 12 * scale.density
+                    val before = left
+                    left = if (px < 0) maxOf(left, minOf(left - px / 2, gap)) else minOf(left, maxOf(left - px / 2, scale.width - gap - tile * s.comp.mainTrack.size))
+                    return left != before
+                }
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (!s.multiSelect) s.select(l.id)
-                        total = 0f; down = 0f; lifted = true
-                        from = s.comp.startOf(l.id, fps); grab = from + scale.time(at.x + scale.hidden(from))
+                        s.playing = false; moved = 0f; glided = 0f; down = 0f; lifted = true
+                        from = s.comp.startOf(l.id, fps); grab = from + scale.time(at.x + scale.hidden(from)); press = scale.left(from) + at.x
+                        val clips = s.comp.mainTrack
+                        if (main) {
+                            place0 = clips.indexOfFirst { it.id == l.id }
+                            // Kotaknya mengecil kalau perlu, supaya sebanyak mungkin klip terlihat tanpa menggulir.
+                            tile = minOf(press / (place0 + 0.5f), (scale.width - press) / (clips.size - place0 - 0.5f)).coerceIn(36 * scale.density, 60 * scale.density)
+                            left = press - (place0 + 0.5f) * tile
+                            scale.sorting = Sorting(l.id, tile, left, press)
+                        }
                     },
                     onDrag = { change, drag ->
-                        change.consume(); total += drag.x; down += drag.y * LIFTED
-                        val now = s.comp.find(l.id) ?: return@detectDragGesturesAfterLongPress
-                        val line = if (alone) null else s.project.lineAt(s.comp, now, down.toDp())
-                        val finger = grab + scale.time(total)
-                        if (main && line == null) {
-                            scale.carried = null; s.snapLine = null
-                            s.live { p -> p.moveClip(s.compId, l.id, p.dropIndex(s.compId, l.id, finger)) }
-                        } else {
-                            val points = s.project.snapPoints(s.compId, l.id, listOf(s.now))
-                            val raw = from + scale.time(total)
-                            val a = snap(raw, points, scale.snapRange)
-                            val b = snap(raw + now.duration(fps), points, scale.snapRange)
-                            val to = when { a != raw -> a; b != raw + now.duration(fps) -> b - now.duration(fps); else -> raw }
-                            s.snapLine = if (a != raw) a else if (to != raw) b else null
-                            // Klip track utama baru berpindah saat dilepas. Selama dibawa, urutannya kembali seperti semula.
-                            s.live { if (main) it else it.moveLayer(s.compId, l.id, to) }
-                            if (line == ON_MAIN) s.snapLine = s.comp.mainTrack.take(s.project.dropIndex(s.compId, l.id, finger)).sumOf { it.duration(fps) }
-                            scale.carried = line?.let { Carried(l.id, to.coerceAtLeast(0), down, it) }
+                        change.consume(); moved += drag.x; down += drag.y * LIFTED
+                        carry()
+                        scale.reach(press + moved, moved) { px ->
+                            val more = if (scale.sorting != null) slide(px) else scale.glide(px).also { glided += it } != 0f
+                            if (more) carry()
+                            more
                         }
                     },
                     onDragEnd = {
@@ -307,21 +423,23 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
                             val index = s.comp.indexAt(c.line, l.id)
                             s.live { p ->
                                 when {
-                                    c.line == ON_MAIN -> p.toMain(s.compId, l.id, grab + scale.time(total))
+                                    c.line == ON_MAIN -> p.toMain(s.compId, l.id, grab + scale.time(moved + glided))
                                     main -> p.toLayer(s.compId, l.id, c.start, index)
                                     else -> p.moveLayer(s.compId, l.id, c.start).restack(s.compId, l.id, index)
                                 }
                             }
                         }
-                        scale.carried = null; lifted = false; s.done()
+                        // Timeline menuju klip yang baru dipindah, karena tempat barunya bisa jauh di luar layar.
+                        if (scale.sorting != null && s.comp.mainTrack.indexOfFirst { it.id == l.id } != place0) s.seek(s.comp.startOf(l.id, fps))
+                        scale.rest(); lifted = false; s.done()
                     },
-                    onDragCancel = { scale.carried = null; lifted = false; s.cancel() },
+                    onDragCancel = { scale.rest(); lifted = false; s.cancel() },
                 )
-            },
+            }),
     ) {
-        BlockArt(s, scale, renderer, l, media, start, length)
+        BlockArt(s, scale, renderer, l, media, start, length, sorted = sorted)
         // Nama tetap terlihat di tepi kiri layar selama klipnya digulir. Saat keyframe diedit, tempatnya dipakai tanda keyframe.
-        if (!picked || s.panel != Panel.KEYFRAME) Row(Modifier.offset { IntOffset((-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!picked || s.panel != Panel.KEYFRAME) Row(Modifier.offset { IntOffset(if (sorted) 0 else (-scale.left(start)).coerceAtLeast(0f).roundToInt(), 0) }.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             if (l.locked) Icon(Icons.Lock, "Locked", Modifier.size(15.dp).padding(end = 3.dp), tint = onColor)
             if (l.hidden) Icon(Icons.EyeOff, "Hidden", Modifier.size(16.dp).padding(end = 3.dp), tint = onColor)
             val label = l.name + (if (l.speedPercent != 100) "  ${l.speedPercent / 100f}x" else "")
@@ -333,7 +451,7 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
                 Arrangement.spacedBy(if (art) 4.dp else 6.dp), Alignment.CenterVertically,
             ) {
                 Icon(typeIcon(l.type), null, Modifier.size(if (art) 14.dp else 18.dp), tint = onColor)
-                if (wide || !art) Text(label, style = if (art) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = onColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!sorted && (wide || !art)) Text(label, style = if (art) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, color = onColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         s.proxies[l.mediaId]?.takeIf { it < 1f }?.let { Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(Citra.Sun)) }
@@ -344,7 +462,7 @@ private fun LayerBlock(s: EditorState, scale: Scale, renderer: Renderer, l: Laye
 /** Gagang trim dan tanda keyframe layer terpilih. Dipasang paling akhir supaya tidak tertutup klip sebelahnya. */
 @Composable
 private fun Handles(s: EditorState, scale: Scale, l: Layer, main: Boolean) {
-    if (l.id !in s.selection || s.multiSelect || scale.carried?.id == l.id) return
+    if (l.id !in s.selection || s.multiSelect || scale.carried?.id == l.id || main && scale.sorting != null) return
     val start = s.comp.startOf(l.id, s.project.fps)
     val length = l.duration(s.project.fps)
     KeyMarks(s, scale, l, start, length)
@@ -360,7 +478,8 @@ private fun Project.lineAt(c: Composition, l: Layer, down: Dp): Int? {
     val rows = c.layers.filter { it.type != LayerType.AUDIO }
     val at = rows.indexOfFirst { it.id == l.id }
     val y = down + if (at < 0) MAIN / 2 else ROW * -(at + 0.5f)
-    if (at < 0 && y > 0.dp) return null
+    // Jari yang sedikit naik saat mengurutkan klip belum berarti ingin memindahkannya ke atas.
+    if (at < 0 && y > -10.dp) return null
     if (y > 8.dp && fitsMain(l)) return ON_MAIN
     return (-y / ROW).roundToInt().coerceIn(0, rows.size).takeIf { at < 0 || (it != at && it != at + 1) }
 }
@@ -379,21 +498,35 @@ private fun TrimHandle(s: EditorState, scale: Scale, l: Layer, at: Long, left: B
         Modifier.offset { IntOffset((scale.x(at) - if (left) HANDLE.toPx() else 0f).roundToInt(), 0) }.width(HANDLE).fillMaxHeight()
             .semantics { contentDescription = if (left) "Drag start of ${l.name}" else "Drag end of ${l.name}" }
             .pointerInput(l.id, left) {
-                var total = 0f
+                var press = 0f
+                var moved = 0f
+                var glided = 0f
                 var from = 0L
                 var points = emptyList<Long>()
-                detectHorizontalDragGestures(
-                    // Titik tempelnya dicatat sekali di awal, karena posisi klip lain berubah selama tepinya ditarik.
-                    onDragStart = { total = 0f; from = edge; s.playing = false; points = s.project.snapPoints(s.compId, l.id, listOf(s.now)) },
-                    onDragEnd = { s.done() },
-                    onDragCancel = { s.cancel() },
-                ) { change, drag ->
-                    change.consume(); total += drag
-                    val raw = from + scale.time(total)
+                fun trim() {
+                    val raw = from + scale.time(moved + glided)
                     // Tepi kiri klip utama selalu merapat, jadi tidak ada titik yang bisa ditempeli.
                     val to = if (main && left) raw else snap(raw, points, scale.snapRange)
                     s.snapLine = to.takeIf { it != raw }
                     s.live { if (left) it.trimStart(s.compId, l.id, to - from) else it.trimEnd(s.compId, l.id, to - from) }
+                }
+                detectHorizontalDragGestures(
+                    // Titik tempelnya dicatat sekali di awal, karena posisi klip lain berubah selama tepinya ditarik.
+                    onDragStart = {
+                        moved = 0f; glided = 0f; from = edge; s.playing = false; points = s.project.snapPoints(s.compId, l.id, listOf(s.now))
+                        press = scale.x(from) + it.x - if (left) HANDLE.toPx() else 0f
+                    },
+                    onDragEnd = { scale.rest(); s.done() },
+                    onDragCancel = { scale.rest(); s.cancel() },
+                ) { change, drag ->
+                    change.consume(); moved += drag
+                    trim()
+                    scale.reach(press + moved, moved) { px ->
+                        // Awal klip utama tetap di tempatnya, jadi cukup potongannya yang bertambah tanpa menggulir timeline.
+                        val step = if (main && left) px else scale.glide(px)
+                        glided += step; trim()
+                        step != 0f
+                    }
                 }
             },
         if (left) Alignment.CenterEnd else Alignment.CenterStart,
@@ -446,7 +579,7 @@ private fun KeyMarks(s: EditorState, scale: Scale, l: Layer, start: Long, length
 private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: Layer, at: Long) {
     val fps = s.project.fps
     // Tempatnya dipakai gagang trim selama salah satu klipnya dipilih. Transisi tetap ada di bilah alat.
-    if (!s.multiSelect && (left.id in s.selection || right.id in s.selection)) return
+    if (!s.multiSelect && (left.id in s.selection || right.id in s.selection) || scale.sorting != null) return
     if (minOf(scale.px(left.duration(fps)), scale.px(right.duration(fps))) < 44 * scale.density) return
     val t = s.comp.transitions.find { it.leftId == left.id }
     Box(
@@ -463,12 +596,17 @@ private fun TransitionButton(s: EditorState, scale: Scale, left: Layer, right: L
 
 /** Isi blok: cuplikan gambar untuk klip, gelombang untuk suara. */
 @Composable
-private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long, waves: Boolean = true) {
+private fun BlockArt(s: EditorState, scale: Scale, renderer: Renderer, l: Layer, media: Media?, start: Long, length: Long, waves: Boolean = true, sorted: Boolean = false) {
     val peaks = renderer.assets.waves[media?.uri]?.takeIf { waves && media?.missing == false }
     if (l.type == LayerType.AUDIO && peaks != null) Canvas(Modifier.fillMaxSize()) { waveform(scale, l, peaks, start, length, s.project.fps, Citra.OnColor.copy(alpha = 0.35f), size.height) }
     if ((l.type != LayerType.VIDEO && l.type != LayerType.IMAGE) || media == null || media.missing) return
     Canvas(Modifier.fillMaxSize()) {
         val aspect = if (media.height == 0) 1f else media.width.toFloat() / media.height
+        if (sorted) {
+            // Satu gambar memenuhi kotaknya.
+            val whole = maxOf(size.width, size.height * aspect).let { Size(it, it / aspect) }
+            return@Canvas translate((size.width - whole.width) / 2, (size.height - whole.height) / 2) { with(renderer) { if (media.type == MediaType.VIDEO) still(media, l.sourceAt(0), whole) else media(media, whole) } }
+        }
         val tile = Size((size.height * aspect).coerceAtLeast(12f), size.height)
         visible(scale, start, tile.width) { x ->
             translate(x, 0f) { with(renderer) { if (media.type == MediaType.VIDEO) still(media, l.sourceAt(scale.time(x + tile.width / 2).coerceIn(0, length)), tile) else media(media, tile) } }

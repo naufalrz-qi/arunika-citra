@@ -62,7 +62,7 @@ class ColorShotsTest : Shots() {
 
     @Test fun `bold, italic, dan underline terlihat di preview dan bisa digabung`() {
         fun ink() = preview().let { b -> (0 until b.width step 2).sumOf { x -> (0 until b.height step 2).count { y -> rgb(b.getPixel(x, y))[0] > 128 } } }
-        app.create(newProject("Text", 1080, 1080, 30)); s.add(textLayer("Hillside", 0, style = TextStyle("Hillside", size = 0.15f)), main = false, openPanel = Panel.TEXT); s.seek(SECOND); ui.waitForIdle()
+        app.create(newProject("Text", 1080, 1080, 30)); s.add(textLayer("Hillside", 0, style = TextStyle("Hillside", size = 0.15f)), Panel.TEXT); s.seek(SECOND); ui.waitForIdle()
         for (font in listOf("sans", "tebal", "serif", "santai", "sambung", "mesin")) {
             s.editSelected { it.copy(text = it.text!!.copy(font = font, bold = false, italic = false, underline = false)) }; ui.waitForIdle(); s.panel = null; val plain = ink(); val before = preview()
             // Font terberat tidak bisa ditebalkan lagi, jadi tombolnya dimatikan.

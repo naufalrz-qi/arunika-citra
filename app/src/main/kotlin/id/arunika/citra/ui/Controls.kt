@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -204,7 +205,7 @@ fun NumberRow(
     onDone: () -> Unit,
     enabled: Boolean = true,
 ) {
-    var typing by remember { mutableStateOf(false) }
+    var typing by rememberSaveable { mutableStateOf(false) }
     // Slider yang hilang saat masih ditahan tidak mengirim tanda selesai, jadi gesturnya ditutup di sini.
     var held by remember { mutableStateOf(false) }
     val done by rememberUpdatedState(onDone)
@@ -247,7 +248,7 @@ fun AskDialog(
     title: String, initial: String, action: String, keyboard: KeyboardType = KeyboardType.Text, hint: String? = null,
     singleLine: Boolean = true, valid: (String) -> Boolean = { it.isNotBlank() }, onDismiss: () -> Unit, onDone: (String) -> Unit,
 ) {
-    var value by remember { mutableStateOf(initial) }
+    var value by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Citra.Raised,
         // Lebar bawaan sistem membuat kolom ketik di dalam dialog diukur ulang terus-menerus (terlihat di Robolectric).

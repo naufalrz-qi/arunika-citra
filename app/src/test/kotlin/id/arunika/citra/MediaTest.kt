@@ -1,6 +1,7 @@
 package id.arunika.citra
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -21,6 +22,11 @@ import id.arunika.citra.render.needsProxy
 import id.arunika.citra.render.proxyFile
 import id.arunika.citra.render.scene
 import id.arunika.citra.render.stripFrames
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,11 +43,6 @@ import org.robolectric.shadows.ShadowMediaCodecList
 import org.robolectric.shadows.ShadowMediaExtractor
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.util.DataSource
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.sin
 
 private const val AVC = MediaFormat.MIMETYPE_VIDEO_AVC
 private const val AAC = MediaFormat.MIMETYPE_AUDIO_AAC
@@ -127,14 +128,28 @@ class MediaTest : Shots() {
     }.array()
 
     /** Mengetuk "From phone", lalu memilih [uri] di pemilih file milik Android. */
-    private fun pick(uri: Uri): Intent {
+    private fun pick(vararg uris: Uri): Intent {
         tap("From phone"); val asked = shadowOf(ui.activity).nextStartedActivityForResult.intent
-        ui.activityRule.scenario.onActivity { shadowOf(it).receiveResult(asked, Activity.RESULT_OK, Intent().setData(uri)) }
+        ui.activityRule.scenario.onActivity { shadowOf(it).receiveResult(asked, Activity.RESULT_OK, Intent().apply { clipData = ClipData.newRawUri(null, uris[0]).also { c -> uris.drop(1).forEach { c.addItem(ClipData.Item(it)) } }; data = uris[0] }) }
         until("file dibaca") { s.panel == null || s.message != null }; until("gambar kecil dan gelombang") { !app.readingMedia }
         return asked
     }
-    private fun choose(tab: String, uri: Uri): Intent { s.clearSelection(); s.panel = Panel.IMPORT; ui.waitForIdle(); tap(tab); return pick(uri) }
+    private fun choose(tab: String, vararg uris: Uri): Intent { s.clearSelection(); s.panel = Panel.IMPORT; ui.waitForIdle(); tap(tab); return pick(*uris) }
     private fun reopened(): AppModel = AppModel(context).also { a -> until("aplikasi terbuka lagi") { !a.loading } }
+
+    @Test fun `beberapa video sekaligus masuk berurutan dalam satu undo`() {
+        val a = film("satu.mp4", 4, 0, "contoh:pantai"); val b = film("dua.mp4", 5, 0, "contoh:kota"); val c = film("tiga.mp4", 6, 0, "contoh:kopi")
+        app.create(newProject("Banyak", 1080, 1920, 30)); choose("Video", a, b, c); until("semua masuk") { s.panel == null }
+        fun names() = s.comp.mainTrack.map { it.name }
+        assertEquals(listOf("satu", "dua", "tiga"), names()); assertEquals(1, s.history.past.size); assertEquals(0L, s.playhead); assertNull(s.message)
+        // Di tengah timeline, ketiganya masuk bersama setelah klip di playhead. File yang sama tidak dicatat dua kali.
+        s.seek(seconds(3.0)); choose("Video", b, a); until("masuk lagi") { s.panel == null }
+        assertEquals(listOf("satu", "dua", "satu", "dua", "tiga"), names()); assertEquals(3, s.project.media.size); assertEquals(4 * SECOND, s.playhead)
+        s.undo(); s.undo(); assertTrue(s.comp.all.isEmpty())
+        // Sebagai layer, satu file satu baris, mulai bergantian.
+        s.panel = Panel.IMPORT; ui.waitForIdle(); tap("Layer"); pick(a, b); until("jadi layer") { s.panel == null }
+        assertEquals(listOf(0L, 4 * SECOND), s.comp.layers.map { it.start })
+    }
 
     @Test fun `rekaman tegak dan rebah, musik, lalu dibuka lagi`() {
         val tall = film("tegak.mp4", 12, 90, "contoh:pantai", sound()); val wide = film("rebah.mp4", 9, 0, "contoh:kota")

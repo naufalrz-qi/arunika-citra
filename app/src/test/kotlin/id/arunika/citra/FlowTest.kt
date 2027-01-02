@@ -36,7 +36,7 @@ class FlowTest : Shots() {
         ui.onNodeWithText("Export").assertIsNotEnabled()
         tap("Import"); shot("16b-impor-video"); tap("Music"); shot("16c-impor-musik"); tap("Close panel")
         // Klip contoh dimasukkan langsung. Pemilih filenya diuji di MediaTest.
-        val m = SAMPLE_VIDEOS[2]; s.add(s.project.withMedia(m).layerFrom(m), main = true, m); s.clearSelection()
+        val m = SAMPLE_VIDEOS[2]; s.add(listOf(m), main = true); s.clearSelection()
         // Di komputer tidak ada GPU, jadi proxy-nya pasti gagal. Preview tetap memakai file asli.
         until("proxy yang gagal dilewati") { "can't make a proxy" in EventLog.read(ui.activity) && s.proxies.isEmpty() }
         s.proxies[m.id] = 0.4f; ui.waitForIdle()
@@ -77,8 +77,47 @@ class FlowTest : Shots() {
         touch("Text Beach morning, 4 s") { down(center); advanceEventTime(700); repeat(20) { moveBy(Offset(10f, 0f)); advanceEventTime(16) }; up() }
         assertTrue(s.comp.layers.first { it.name == "Beach morning" }.start > start); assertEquals(1, s.history.past.size)
         s.clearSelection(); s.seek(5 * SECOND); ui.waitForIdle()
-        touch("Video Morning beach, 5 s") { down(centerRight - Offset(60f, 0f)); advanceEventTime(700); repeat(30) { moveBy(Offset(16f, 0f)); advanceEventTime(16) }; up() }
+        touch("Video Morning beach, 5 s") { down(centerRight - Offset(60f, 0f)); advanceEventTime(700); repeat(20) { moveBy(Offset(9f, 0f)); advanceEventTime(16) }; up() }
         assertEquals(listOf("City street", "Morning beach", "Coffee"), s.comp.mainTrack.map { it.name }); assertEquals(2, s.history.past.size)
+    }
+
+    @Test fun `klip paling akhir bisa langsung dibawa ke paling awal`() {
+        // Setiap klip jauh lebih lebar dari layar.
+        reels(); s.zoom = 300f; s.seek(12 * SECOND); s.clearSelection(); ui.waitForIdle(); val before = s.project
+        touch("Video Coffee, 4 s") { down(Offset(300f, centerY)); advanceEventTime(700); moveBy(Offset.Zero) }; shot("43-urutkan-klip")
+        assertEquals("Menahan saja belum mengubah apa pun", before, s.project)
+        touch("Video Coffee, 4 s") { repeat(20) { moveBy(Offset(-14f, 0f)); advanceEventTime(16) } }; shot("44-urutkan-ke-awal")
+        touch("Video Coffee, 4 s") { up() }
+        assertEquals(listOf("Coffee", "Morning beach", "City street"), s.comp.mainTrack.map { it.name }); assertEquals(1, s.history.past.size)
+        assertEquals("Timeline ikut ke tempat barunya", 0L, s.playhead); s.undo(); assertEquals(before, s.project)
+    }
+
+    @Test fun `klip yang ditahan di tepi layar menggulir timeline`() {
+        reels(); s.seek(10 * SECOND); ui.waitForIdle(); val name = "Coffee first"; val start = s.comp.layers.first { it.name == name }.start; val at = s.playhead
+        val dp = ui.activity.resources.displayMetrics.density; val node = ui.onNodeWithContentDescription("Text $name", substring = true)
+        ui.mainClock.autoAdvance = false
+        node.performTouchInput { down(center); advanceEventTime(700); moveBy(Offset.Zero) }; ui.mainClock.advanceTimeBy(50)
+        // Jari berhenti di tepi kiri, lalu hanya ditahan.
+        val x = node.fetchSemanticsNode().let { it.positionInRoot.x + it.size.width / 2 }
+        node.performTouchInput { repeat(20) { moveBy(Offset((12 * dp - x) / 20, 0f)); advanceEventTime(16) } }; ui.mainClock.advanceTimeBy(50)
+        val moved = s.comp.layers.first { it.name == name }.start; ui.mainClock.advanceTimeBy(1000)
+        assertTrue("Ikut mundur selama ditahan", s.comp.layers.first { it.name == name }.start < moved - SECOND); assertTrue(moved < start); assertTrue(s.playhead < at - SECOND)
+        ui.mainClock.autoAdvance = true; ui.waitForIdle(); assertEquals("Berhenti di awal", 0L, s.playhead)
+        node.performTouchInput { up() }; ui.waitForIdle(); assertEquals(1, s.history.past.size); s.undo(); assertEquals(start, s.comp.layers.first { it.name == name }.start)
+    }
+
+    @Test fun `tepi klip yang ditahan di tepi layar terus memotong`() {
+        reels(); s.seek(12 * SECOND); s.zoom = 150f; ui.waitForIdle(); tap("Video Coffee, 4 s"); val before = len(s.comp.mainTrack[2])
+        val dp = ui.activity.resources.displayMetrics.density; val node = ui.onNodeWithContentDescription("Drag end of Coffee"); val x = node.fetchSemanticsNode().positionInRoot.x
+        ui.mainClock.autoAdvance = false
+        node.performTouchInput { down(center); repeat(20) { moveBy(Offset((8 * dp - x) / 20, 0f)); advanceEventTime(16) } }; ui.mainClock.advanceTimeBy(50)
+        val held = len(s.comp.mainTrack[2]); ui.mainClock.advanceTimeBy(500); val later = len(s.comp.mainTrack[2])
+        assertTrue("$before, $held, $later", held < before - 2 && later < held - 0.3)
+        ui.mainClock.autoAdvance = true; node.performTouchInput { up() }; ui.waitForIdle(); assertEquals(1, s.history.past.size); assertTrue(s.playhead <= s.duration)
+    }
+
+    @Test fun `baris yang isinya di luar layar punya penunjuk ke sana`() {
+        reels(0.0); s.zoom = 100f; ui.waitForIdle(); tap("Go to Text Coffee first"); assertEquals(s.comp.layers.first { it.name == "Coffee first" }.start, s.playhead)
     }
 
     @Test fun `klip digeser ke baris lain jadi layer dan kembali ke track utama`() {
@@ -96,7 +135,7 @@ class FlowTest : Shots() {
         val start = s.comp.layers.first { it.name == "Morning beach" }.start; assertTrue("Mulai $start", start > 0)
         shot("41-klip-jadi-layer")
         // Turun satu baris: di bawah semua layer, tetapi masih di atas track utama.
-        touch("Video Morning beach, 5 s") { carry(0f, 36f); up() }
+        touch("Video Morning beach, 5 s") { carry(0f, 42f); up() }
         assertEquals(listOf("Morning beach") + before, names()); assertEquals(2, s.history.past.size)
         touch("Video Morning beach, 5 s") { carry(0f, 40f); up() }
         assertEquals(before, names()); assertEquals(3, s.comp.mainTrack.size); assertEquals(3, s.history.past.size)

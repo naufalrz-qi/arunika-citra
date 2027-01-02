@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PanelHost(app: AppModel, s: EditorState, panel: Panel) = Column(Modifier.fillMaxWidth().background(Citra.Raised).height(if (panel == Panel.KEYFRAME) 306.dp else 252.dp)) {
+fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) = Column(modifier.fillMaxWidth().background(Citra.Raised)) {
     val l = s.selected
     Row(Modifier.fillMaxWidth().height(46.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title(panel), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -276,7 +277,7 @@ private fun TextPanel(app: AppModel, s: EditorState, l: Layer) {
     val t = l.text ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var writing by remember(l.id) { mutableStateOf(t.text == "New text") }
+    var writing by rememberSaveable(l.id) { mutableStateOf(t.text == "New text") }
     fun edit(f: (TextStyle) -> TextStyle) = s.editSelected { it.copy(text = f(it.text!!)) }
     fun live(f: (TextStyle) -> TextStyle) = s.liveSelected { it.copy(text = f(it.text!!)) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -331,7 +332,7 @@ private val KINDS = listOf(Triple(ShapeKind.RECT, "Rectangle", Icons.Rect), Trip
 
 @Composable
 private fun ShapesPanel(s: EditorState) = Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), Arrangement.SpaceEvenly) {
-    for ((kind, name, icon) in KINDS + Triple(ShapeKind.LINE, "Line", Icons.Line)) Tool(icon, name) { s.add(s.project.shapeLayer(kind, s.now), main = false, openPanel = Panel.SHAPE) }
+    for ((kind, name, icon) in KINDS + Triple(ShapeKind.LINE, "Line", Icons.Line)) Tool(icon, name) { s.add(s.project.shapeLayer(kind, s.now), Panel.SHAPE) }
 }
 
 @Composable
@@ -349,7 +350,7 @@ private fun ShapePanel(s: EditorState, l: Layer) {
 
 @Composable
 private fun ColorPanel(s: EditorState, l: Layer) {
-    var perColor by remember { mutableStateOf(false) }
+    var perColor by rememberSaveable { mutableStateOf(false) }
     ChoiceRow {
         PageTab("Basic", !perColor) { perColor = false }
         PageTab("HSL", perColor) { perColor = true }
@@ -378,7 +379,7 @@ private val BAND_COLORS = mapOf(
 /** HSL: pilih satu warna, lalu ganti hue-nya, hilangkan warnanya, atau ubah terangnya. */
 @Composable
 private fun BandRows(s: EditorState, l: Layer) {
-    var band by remember { mutableStateOf(ColorBand.RED) }
+    var band by rememberSaveable { mutableStateOf(ColorBand.RED) }
     val name = band.name.lowercase().replaceFirstChar(Char::uppercase)
     val shift = l.adjustment.bands[band] ?: BandShift()
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.SpaceBetween) {
@@ -477,7 +478,7 @@ private fun LayersPanel(s: EditorState) {
 @Composable
 private fun MarkerPanel(s: EditorState) {
     val m = s.comp.markers.find { it.id == s.markerId } ?: return
-    var naming by remember(m.id) { mutableStateOf(false) }
+    var naming by rememberSaveable(m.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -495,14 +496,9 @@ private fun MarkerPanel(s: EditorState) {
 
 @Composable
 private fun ImportPanel(app: AppModel, s: EditorState) {
-    var tab by remember { mutableIntStateOf(0) }
-    var main by remember { mutableStateOf(true) }
-    fun add(picked: Media) {
-        // File yang sudah ada di proyek tidak dicatat dua kali.
-        val m = s.project.media.find { it.uri == picked.uri } ?: picked
-        s.add(s.project.withMedia(m).layerFrom(m, s.now), main && m.type != MediaType.AUDIO, m)
-    }
-    val pick = mediaPicker(app, s, ::add)
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var main by rememberSaveable { mutableStateOf(true) }
+    val pick = mediaPicker(app, s, many = true) { s.add(it, main) }
     ChoiceRow { for ((i, name) in listOf("Video", "Image", "Music", "Composition").withIndex()) PageTab(name, tab == i) { tab = i } }
     if (tab < 2) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text("Add to", Modifier.padding(end = 4.dp), style = MaterialTheme.typography.labelLarge, color = Citra.Dim)
@@ -513,13 +509,13 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
             val type = if (tab == 0) MediaType.VIDEO else MediaType.IMAGE
             ChoiceRow {
                 IconCard(Icons.Plus, "From phone", "", Citra.Sun) { pick(type) }
-                for (m in s.project.media.filter { it.type == type }) MediaCard(app, m) { add(m) }
+                for (m in s.project.media.filter { it.type == type }) MediaCard(app, m) { s.add(listOf(m), main) }
             }
         }
         2 -> {
             ChoiceRow {
                 IconCard(Icons.Plus, "From phone", "", Citra.Sun) { pick(MediaType.AUDIO) }
-                for (m in s.project.media.filter { it.type == MediaType.AUDIO }) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { add(m) }
+                for (m in s.project.media.filter { it.type == MediaType.AUDIO }) IconCard(Icons.Music, m.name.substringBeforeLast('.'), shortSeconds(m.duration)) { s.add(listOf(m), main) }
             }
         }
         3 -> {
@@ -530,36 +526,48 @@ private fun ImportPanel(app: AppModel, s: EditorState) {
     }
 }
 
-/** Membuka pemilih file HP, lalu membaca yang dipilih. */
+/** Membuka pemilih file HP, lalu membaca yang dipilih. Dengan [many], beberapa foto atau video bisa dipilih sekaligus. */
 @Composable
-private fun mediaPicker(app: AppModel, s: EditorState, onPick: (Media) -> Unit): (MediaType) -> Unit {
+private fun mediaPicker(app: AppModel, s: EditorState, many: Boolean, onPick: (List<Media>) -> Unit): (MediaType) -> Unit {
     val phone = app.getApplication<Application>()
     val done by rememberUpdatedState(onPick)
     // Tetap jalan walaupun panelnya ditutup, karena video panjang butuh beberapa saat untuk dibaca.
-    fun read(type: MediaType, uri: Uri?) {
-        if (uri != null) app.viewModelScope.launch {
+    fun read(type: MediaType, uris: List<Uri>) {
+        if (uris.isNotEmpty()) app.viewModelScope.launch {
+            val files = mutableListOf<Media>()
+            val notes = mutableListOf<String>()
+            for ((i, uri) in uris.withIndex()) {
+                s.message = if (uris.size == 1) null else "Reading file ${i + 1} of ${uris.size}"
+                val kept = app.assets.keepAccess(phone.contentResolver, uri)
+                try {
+                    val (m, picture, note) = withContext(Dispatchers.IO) { app.assets.read(phone, type, uri) }
+                    if (app.editor !== s) return@launch
+                    if (picture != null) app.assets.bitmaps[m.uri] = picture
+                    s.markMissing(m.uri, false)
+                    files += m
+                    if (!kept) app.log("error", "${s.project.id} can't keep access to a file")
+                    notes += listOfNotNull(note, if (kept) null else "“${m.name}” works now, but you may have to choose it again after the app closes.")
+                } catch (e: EditRejected) { if (app.editor !== s) return@launch; notes += e.reason }
+            }
             s.message = null
-            val kept = app.assets.keepAccess(phone.contentResolver, uri)
-            try {
-                val (m, picture, note) = withContext(Dispatchers.IO) { app.assets.read(phone, type, uri) }
-                if (app.editor !== s) return@launch
-                if (picture != null) app.assets.bitmaps[m.uri] = picture
-                s.markMissing(m.uri, false)
-                done(m)
-                if (!kept) app.log("error", "${s.project.id} can't keep access to a file")
-                val warning = if (kept) null else "“${m.name}” works now, but you may have to choose it again after the app closes."
-                s.message = listOfNotNull(s.message, note, warning).joinToString(" ").ifEmpty { null }
-                app.loadMedia()
-            } catch (e: EditRejected) { s.message = e.reason }
+            if (files.isNotEmpty()) done(files)
+            val more = if (notes.size > 2) "${notes.size - 2} more files also need attention." else null
+            s.message = (listOf(s.message) + notes.take(2) + more).filterNotNull().joinToString(" ").ifEmpty { null }
+            if (files.isNotEmpty()) app.loadMedia()
         }
     }
-    val image = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { read(MediaType.IMAGE, it) }
-    val video = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { read(MediaType.VIDEO, it) }
-    val music = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { read(MediaType.AUDIO, it) }
+    @Composable
+    fun gallery(type: MediaType) =
+        if (many) rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { read(type, it) }
+        else rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { read(type, listOfNotNull(it)) }
+    val image = gallery(MediaType.IMAGE)
+    val video = gallery(MediaType.VIDEO)
+    val music = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { read(MediaType.AUDIO, listOfNotNull(it)) }
     return { type ->
         when (type) {
-            MediaType.IMAGE -> image.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            MediaType.VIDEO -> video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            MediaType.IMAGE -> image.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, isOrderedSelection = true))
+            // Klipnya masuk sesuai urutan memilihnya, kalau pemilih file di HP-nya mendukung.
+            MediaType.VIDEO -> video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly, isOrderedSelection = true))
             // Sebagian HP mencatat file OGG sebagai "application/ogg".
             MediaType.AUDIO -> music.launch(arrayOf("audio/*", "application/ogg"))
         }
@@ -593,7 +601,7 @@ private fun CardLabel(name: String, detail: String) {
 private fun RelinkPanel(app: AppModel, s: EditorState, l: Layer) {
     val lost = s.project.media(l.mediaId) ?: return
     Note("“${lost.name}” is no longer where it was. Choose a replacement file.")
-    val pick = mediaPicker(app, s) { m ->
+    val pick = mediaPicker(app, s, many = false) { (m) ->
         s.panel = null
         s.runEdit { it.relink(lost.id, m) }
         if (s.message == null) s.message = "Replaced with ${m.name}."

@@ -1,9 +1,11 @@
 package id.arunika.citra.editor
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,12 +23,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,25 +88,48 @@ fun EditorScreen(app: AppModel, s: EditorState) {
     }
     s.message?.let { LaunchedEffect(it) { delay(4200); s.message = null } }
 
-    Column(Modifier.fillMaxSize()) {
+    val panel = s.panel
+    val compact = s.selected != null && panel != null && panel != Panel.LAYERS && panel != Panel.IMPORT && panel != Panel.SHAPES
+    val slim = if (compact && s.comp.isMain(s.selected!!.id)) 98.dp else 86.dp + SLIM
+    val config = LocalConfiguration.current
+    if (config.orientation != Configuration.ORIENTATION_LANDSCAPE) Column(Modifier.fillMaxSize()) {
         TopBar(app, s)
         HorizontalDivider(color = Citra.Raised)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PreviewView(s, app.renderer, player, Modifier.fillMaxSize())
-            s.message?.let {
-                Text(
-                    it, Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Citra.Bright, RoundedCornerShape(6.dp)).clickable { s.message = null }
-                        .padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium, color = Citra.OnColor,
-                )
+        Stage(app, s, Modifier.weight(1f).fillMaxWidth())
+        Transport(s, s.proxies.values.firstOrNull(), false)
+        TimelineView(s, app.renderer, compact, Modifier.height(if (compact) slim else if (panel != null) 196.dp else 280.dp))
+        HorizontalDivider(color = Citra.Control)
+        if (panel != null) PanelHost(app, s, panel, Modifier.height(if (panel == Panel.KEYFRAME) 306.dp else 252.dp)) else Tools(s)
+    } else Column(Modifier.fillMaxSize()) {
+        // Preview di kiri selebar yang diperlukan videonya, supaya sisanya dipakai timeline.
+        val side = ((config.screenHeightDp - 130) * s.project.width / s.project.height + 16).dp.coerceAtMost((config.screenWidthDp * 0.42f).dp).coerceAtLeast(312.dp)
+        TopBar(app, s)
+        HorizontalDivider(color = Citra.Raised)
+        Row(Modifier.weight(1f)) {
+            Column(Modifier.width(side)) {
+                Stage(app, s, Modifier.weight(1f).fillMaxWidth())
+                Transport(s, s.proxies.values.firstOrNull(), true)
+            }
+            VerticalDivider(color = Citra.Control)
+            Column(Modifier.weight(1f)) {
+                TimelineView(s, app.renderer, compact, if (panel == null) Modifier.weight(1f) else Modifier.height(slim))
+                HorizontalDivider(color = Citra.Control)
+                if (panel != null) PanelHost(app, s, panel, Modifier.weight(1f)) else Tools(s)
             }
         }
-        Transport(s, s.proxies.values.firstOrNull())
-        val panel = s.panel
-        val compact = s.selected != null && panel != null && panel != Panel.LAYERS && panel != Panel.IMPORT && panel != Panel.SHAPES
-        TimelineView(s, app.renderer, compact, Modifier.height(if (compact) (if (s.comp.isMain(s.selected!!.id)) 94.dp else 82.dp + SLIM) else if (panel != null) 188.dp else 244.dp))
-        HorizontalDivider(color = Citra.Control)
-        if (panel != null) PanelHost(app, s, panel) else Box(Modifier.fillMaxWidth().background(Citra.Raised).height(72.dp), Alignment.CenterStart) { Tools(s) }
+    }
+}
+
+/** Preview dan pesan di atasnya. */
+@Composable
+private fun Stage(app: AppModel, s: EditorState, modifier: Modifier) = Box(modifier) {
+    PreviewView(s, app.renderer, app.player, Modifier.fillMaxSize())
+    s.message?.let {
+        Text(
+            it, Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Citra.Bright, RoundedCornerShape(6.dp)).clickable { s.message = null }
+                .padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium, color = Citra.OnColor,
+        )
     }
 }
 
@@ -155,9 +183,9 @@ private fun TopBar(app: AppModel, s: EditorState) = Row(Modifier.fillMaxWidth().
 }
 
 @Composable
-private fun Transport(s: EditorState, proxy: Float?) = Box(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp)) {
+private fun Transport(s: EditorState, proxy: Float?, narrow: Boolean) = Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
     val fps = s.project.fps
-    Column(Modifier.align(Alignment.CenterStart)) {
+    Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(timecode(s.now, fps), style = MaterialTheme.typography.bodyMedium, color = Citra.Bright)
             Text(" / ${timecode(s.duration, fps)}", style = MaterialTheme.typography.labelMedium, color = Citra.Dim)
@@ -165,18 +193,19 @@ private fun Transport(s: EditorState, proxy: Float?) = Box(Modifier.fillMaxWidth
         if (proxy != null) Text("Preparing video ${(proxy * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = Citra.Dim)
     }
     Box(
-        Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(if (s.duration > 0) Citra.Bright else Citra.Control)
+        Modifier.size(44.dp).clip(CircleShape).background(if (s.duration > 0) Citra.Bright else Citra.Control)
             .clickable(s.duration > 0, role = Role.Button) { s.playing = !s.playing }.semantics { contentDescription = if (s.playing) "Pause" else "Play" },
         Alignment.Center,
     ) { Icon(if (s.playing) Icons.Pause else Icons.Play, null, Modifier.size(24.dp), tint = Citra.OnColor) }
-    Row(Modifier.align(Alignment.CenterEnd)) {
+    // Di tempat lebar tombol putarnya tepat di tengah. Di tempat sempit waktunya butuh ruang lebih.
+    Row(if (narrow) Modifier else Modifier.weight(1f), Arrangement.End) {
         IconAction(Icons.Split, "Split at playhead", enabled = s.duration > 0) { s.playing = false; s.split() }
         IconAction(Icons.Flag, "Add marker") { s.playing = false; s.addMarker() }
     }
 }
 
 @Composable
-private fun Tools(s: EditorState) {
+private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra.Raised).height(72.dp), Alignment.CenterStart) {
     val l = s.selected
     when {
         s.multiSelect -> ToolRow {
@@ -186,9 +215,9 @@ private fun Tools(s: EditorState) {
         }
         l == null -> ToolRow {
             Tool(Icons.Plus, "Import", Citra.Sun) { s.playing = false; s.panel = Panel.IMPORT }
-            Tool(Icons.Text, "Text") { s.playing = false; s.add(textLayer("New text", s.now), main = false, openPanel = Panel.TEXT) }
+            Tool(Icons.Text, "Text") { s.playing = false; s.add(textLayer("New text", s.now), Panel.TEXT) }
             Tool(Icons.Shape, "Shape") { s.playing = false; s.panel = Panel.SHAPES }
-            Tool(Icons.Color, "Adjustment") { s.playing = false; s.add(adjustmentLayer(s.now), main = false, openPanel = Panel.COLOR) }
+            Tool(Icons.Color, "Adjustment") { s.playing = false; s.add(adjustmentLayer(s.now), Panel.COLOR) }
             Tool(Icons.Layers, "Layer") { s.panel = Panel.LAYERS }
             Tool(Icons.Select, "Multi-select") { s.startMultiSelect() }
         }
