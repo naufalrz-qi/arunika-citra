@@ -46,6 +46,17 @@ class KeyframeTest {
         }
     }
 
+    @Test fun `tahap 2 - efek yang bergerak tetap bersambung setelah split`() {
+        val l = clip("a", 4.0, from = 3.0).copy(speedPercent = 150, effects = listOf(Effect(EffectType.SHAKE, 1f), Effect(EffectType.GLITCH)))
+        for (p in listOf(project(listOf(l)), project(emptyList(), listOf(l)))) {
+            val cut = p.split(ROOT, "a", S); assertEquals(2, cut.root.all.size)
+            for (f in 0 until 60) {
+                val before = p.itemsAt(ROOT, f * p.frame).single(); val after = cut.itemsAt(ROOT, f * p.frame).single()
+                near(before.clock, after.clock); near(before.shake()!!.x, after.shake()!!.x); near(before.shake()!!.turn, after.shake()!!.turn)
+            }
+        }
+    }
+
     @Test fun `split sebelum, sesudah, dan tepat di keyframe`() {
         val l = text("t", 0.0, 4.0).copy(keyframes = listOf(Keyframe(Prop.X, S, 0f), Keyframe(Prop.X, 2 * S, 1f)))
         for (cut in listOf(15, 30, 45, 60, 90)) {

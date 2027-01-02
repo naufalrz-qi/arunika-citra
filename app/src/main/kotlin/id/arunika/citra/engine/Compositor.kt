@@ -18,8 +18,8 @@ import id.arunika.citra.core.Mask
 import id.arunika.citra.core.MaskShape
 import id.arunika.citra.core.Project
 import id.arunika.citra.core.Prop
-import id.arunika.citra.core.SECOND
 import id.arunika.citra.core.adjustmentAt
+import id.arunika.citra.core.clock
 import id.arunika.citra.core.effect
 import id.arunika.citra.core.itemOf
 import id.arunika.citra.core.itemsAt
@@ -229,9 +229,9 @@ class Compositor(val width: Int, val height: Int, private val renderer: Renderer
 
     private fun effects(s: Program, item: DrawItem?, w: Float, h: Float) {
         fun of(t: EffectType) = item?.effect(t)?.amount ?: 0f
-        fun clock(vararg t: EffectType) = item?.let { i -> (i.local.toDouble() / SECOND * (t.firstNotNullOfOrNull(i::effect)?.speed ?: 1f)).mod(60.0).toFloat() } ?: 0f
+        fun clock(vararg t: EffectType) = item?.let { i -> (i.clock * (t.firstNotNullOfOrNull(i::effect)?.speed ?: 1f)).mod(60.0).toFloat() } ?: 0f
         val on = item != null && (item.blur > 0f || item.mirror || item.effects.any { it.type != EffectType.SHAKE && it.amount > 0f })
-        val blur = if (!on) 0f else maxOf(item!!.blur, of(EffectType.ZOOM_BLUR) * 0.4f)
+        val blur = if (!on) 0f else maxOf(item.blur, of(EffectType.ZOOM_BLUR) * 0.4f)
         // Tepi gambar yang tidak memenuhi kanvas ikut kabur ke luar kotaknya. Selain itu, yang di luar gambar diisi cerminannya.
         val soft = item != null && item.blur > 0f && !item.mirror
         // Zoom paling besar 3 kali, jadi gambar yang paling kecil pun tetap menutup kanvas.

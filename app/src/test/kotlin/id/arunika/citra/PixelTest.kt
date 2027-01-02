@@ -1,10 +1,15 @@
 package id.arunika.citra
 
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.geometry.Size
 import id.arunika.citra.core.*
+import id.arunika.citra.render.Assets
+import id.arunika.citra.render.Renderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -22,6 +27,21 @@ class PixelTest : Shots() {
     private fun Bitmap.at(x: Float, y: Float) = getPixel((x * width).toInt().coerceIn(0, width - 1), (y * height).toInt().coerceIn(0, height - 1))
     private val redPx = red.toInt()
     private val greenPx = 0xFF00B140.toInt()
+
+    @Test fun `tahap 2 - teks dengan font sendiri sama di preview dan di hasil export`() {
+        val file = File(System.getProperty("robolectric.nativeruntime.fontdir")!!).listFiles()!!.first { it.name == "DroidSansMono.ttf" }
+        val assets = Assets(); val font = assets.readFont(ui.activity.contentResolver, Uri.fromFile(file), "fonts/uji", File(ui.activity.cacheDir, "uji.ttf"))
+        val p = newProject("Font", 1080, 1920, 30)
+        /** Gambar yang dikirim ke GPU, diperkecil ke ukuran preview. */
+        fun draw(a: Assets, height: Float, id: String) = Renderer(a).picture(p, DrawItem(textLayer("Kopi pagi, kopi sore, dan cerita di antaranya", 0, 4 * SECOND, TextStyle("", id, 0.05f)).copy(width = 0.8f), 0, 0), Size(height * 9 / 16, height), 0)
+        val preview = draw(assets, 960f, font.id)
+        fun gap(b: Bitmap): Double {
+            val small = Bitmap.createScaledBitmap(b, preview.width, preview.height, true)
+            return (0 until preview.width).sumOf { x -> (0 until preview.height).sumOf { y -> abs((preview.getPixel(x, y) ushr 24) - (small.getPixel(x, y) ushr 24)) } }.toDouble() / preview.width / preview.height
+        }
+        val same = gap(draw(assets.originals(), 1920f, font.id)); val other = gap(draw(assets.originals(), 1920f, "sans"))
+        assertTrue("Selisih $same, dengan font lain $other", same < 6 && other > same * 4)
+    }
 
     @Test fun `tahap 3 - mask elips dibalik menampilkan bagian luar elips saja`() {
         val p = base()

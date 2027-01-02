@@ -11,13 +11,16 @@ fun Layer.withEffect(type: EffectType, effect: Effect?): Layer = copy(
     effects = if (effects.any { it.type == type }) effects.mapNotNull { if (it.type == type) effect else it } else effects + listOfNotNull(effect),
 )
 
+/** Detik untuk efek yang bergerak. Dihitung dari awal isi aslinya, bukan dari awal klip, supaya gerakannya tetap bersambung saat klip dipotong. */
+val DrawItem.clock: Double get() = (layer.sourceIn * 100.0 / layer.speedPercent + local) / SECOND
+
 /** Geseran gambar karena efek shake. [x] dan [y] dalam bagian dari ukuran layernya, dan [zoom] menutup tepi yang akan terbuka. */
 class Shake(val x: Float, val y: Float, val turn: Float, val zoom: Float)
 
 fun DrawItem.shake(): Shake? {
     val e = effect(EffectType.SHAKE) ?: return null
     // Dihitung dari waktu, bukan dari nomor frame, supaya preview dan export dengan fps berbeda bergoyang sama.
-    val t = local.toDouble() / SECOND * e.speed * 9
+    val t = clock * e.speed * 9
     return Shake(wander(1, t) * e.amount * 0.06f, wander(2, t) * e.amount * 0.06f, wander(3, t) * e.amount * 2f, 1 + e.amount * 0.2f)
 }
 

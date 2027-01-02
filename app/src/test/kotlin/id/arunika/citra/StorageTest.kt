@@ -51,10 +51,12 @@ class StorageTest : Shots() {
 
     @Test fun `gestur panjang tetap tersimpan sebelum 1 detik`() {
         reels(); s.select(s.comp.mainTrack[0].id); val id = s.project.id
-        val from = SystemClock.uptimeMillis(); var i = 0
+        val from = SystemClock.uptimeMillis(); var i = 0; val before = saves()
         // Jari bergerak setiap 20 ms sampai hampir 1 detik, jadi tidak pernah ada jeda 0,3 detik.
-        written { while (SystemClock.uptimeMillis() - from < 920) { s.liveSelected { it.copy(x = 0.5f + ++i / 1000f) }; pass(20) } }
-        val took = SystemClock.uptimeMillis() - from; assertTrue("$took ms", took <= 1000)
+        while (SystemClock.uptimeMillis() - from < 920) { s.liveSelected { it.copy(x = 0.5f + ++i / 1000f) }; pass(20) }
+        // Disk ditunggu tanpa memajukan jam aplikasi, supaya komputer yang sedang sibuk tidak ikut terhitung.
+        val limit = System.nanoTime() + 10_000_000_000L; while (saves() == before && System.nanoTime() < limit) Thread.sleep(5)
+        val took = SystemClock.uptimeMillis() - from; assertTrue("$took ms", took <= 1000); assertTrue("Tersimpan di tengah gestur", saves() > before)
         assertTrue("Yang tersimpan editan dari tengah gestur", saved(id)!!.root.mainTrack[0].x in 0.51f..0.5f + i / 1000f)
         assertEquals("Belum menjadi langkah undo", 0, s.history.past.size)
         written { repeat(3) { s.liveSelected { it.copy(x = 0.9f) }; pass(50) }; s.done(); pass(300) }
