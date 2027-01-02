@@ -54,10 +54,10 @@ private fun Project.settle(before: Composition, after: Composition): Composition
         row.sortedBy { it.start }.map { l -> l.copy(start = maxOf(l.start, end)).also { end = it.start + it.duration(fps) } }
     }
     // Setelah bergeser, layer menempel ke klip utama yang ada di waktu mulainya. Musik tidak pernah menempel, jadi tetap di tempat.
-    // Suara yang dipisah dari video tetap menempel, supaya ikut bergeser bersama gambarnya.
+    // Suara yang dipisah dari video tetap menempel, supaya ikut bergeser bersama gambarnya. Teks lirik mengikuti musiknya.
     val anchored = tidy.map { l ->
         val clip = after.mainTrack.find { l.start >= new.getValue(it.id) && l.start < new.getValue(it.id) + it.duration(fps) }
-        l.copy(anchorClipId = if (isAudio(l) && media(l.mediaId)?.type != MediaType.VIDEO) null else clip?.id)
+        l.copy(anchorClipId = if (l.captionOf != null || isAudio(l) && media(l.mediaId)?.type != MediaType.VIDEO) null else clip?.id)
     }
     val laid = after.copy(layers = anchored, markers = after.markers.sortedBy { it.time })
     return laid.copy(transitions = laid.transitions.mapNotNull { t ->

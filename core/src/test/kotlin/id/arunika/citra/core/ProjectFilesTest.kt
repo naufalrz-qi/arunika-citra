@@ -27,7 +27,7 @@ fun everything(id: String = "semua"): Project {
     val root = Composition(
         "utama", "Utama",
         mainTrack = listOf(
-            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, sceneMarks = true, chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
+            layer("video", LayerType.VIDEO).copy(mediaId = "video", speedPercent = 25, sceneMarks = true, lyricMarks = true, captionOf = "musik", chromaKey = ChromaKey(0xFF1C4ED8, 0.11f, 0.22f), adjustment = looks),
             layer("gambar", LayerType.IMAGE).copy(mediaId = "gambar", keyframes = keys),
             layer("isi", LayerType.COMPOSITION).copy(compositionId = "dalam", speedPercent = 400),
         ),
@@ -44,17 +44,20 @@ fun everything(id: String = "semua"): Project {
     return Project(
         id, "Semua jenis", 2520, 1080, 25, "utama", listOf(root, inner),
         listOf(
-            Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true, scenes = listOf(S, 90 * S + 7)),
+            Media("video", MediaType.VIDEO, "a.mp4", "content://a/1?x=%20", 3600 * S, 3840, 2160, true, missing = true, scenes = listOf(S, 90 * S + 7), lyrics = Lyrics(0, 9 * S, listOf(Heard(S, "\nHalo"), Heard(S + 9, " dunia")), listOf(LyricLine(S, 2 * S, "Halo, dunia")))),
             Media("gambar", MediaType.IMAGE, "b.png", "content://b"), Media("musik", MediaType.AUDIO, "c.mp3", "content://c", 45 * S, hasAudio = true, beats = listOf(S / 7, S, 2 * S + 1)),
         ),
         listOf(FontFile("f1", "Huruf", "fonts/ab")), layersFollowClips = false, createdAt = 1_798_675_200_000, updatedAt = 1_798_675_200_123,
     )
 }
 
+/** Isi yang sama tanpa hal yang baru ada di versi 5. */
+private fun Project.asVersion4() = copy(media = media.map { it.copy(lyrics = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(lyricMarks = false, captionOf = null) } })
+
 /** Isi yang sama tanpa hal yang baru ada di versi 4. */
-private fun Project.asVersion3() = copy(media = media.map { it.copy(scenes = null) }, compositions = compositions.map { c ->
+private fun Project.asVersion3() = asVersion4().run { copy(media = media.map { it.copy(scenes = null) }, compositions = compositions.map { c ->
     c.copy(transitions = c.transitions.filter { it.type <= TransitionType.FILM }.map { it.copy(curve = null, direction = Direction.LEFT) }).mapLayers { it.copy(sceneMarks = false) }
-})
+}) }
 
 /** Isi yang sama tanpa hal yang baru ada di versi 3. */
 private fun Project.asVersion2() = asVersion3().run { copy(media = media.map { it.copy(beats = null) }, compositions = compositions.map { c -> c.mapLayers { it.copy(beatStep = 0, beatShift = 0) } }) }
@@ -114,7 +117,11 @@ class ProjectFilesTest {
     }
 
     @Test fun `file versi 4 yang sudah tersimpan tetap terbaca`() {
-        val text = saved("project-v4.json")
+        assertEquals(everything().asVersion4(), decodeProject(saved("project-v4.json")))
+    }
+
+    @Test fun `file versi 5 yang sudah tersimpan tetap terbaca`() {
+        val text = saved("project-v5.json")
         assertEquals(everything(), decodeProject(text))
         assertEquals("Yang ditulis juga tidak berubah", text.trim(), encodeProject(everything()))
     }

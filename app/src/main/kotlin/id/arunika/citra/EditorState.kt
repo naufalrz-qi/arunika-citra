@@ -10,7 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import id.arunika.citra.core.*
 
-enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, EFFECTS, BEATS, SCENES, MASK, CHROMA, LAYERS, MARKER, RELINK }
+enum class Panel { IMPORT, SHAPES, SPEED, TRANSITION, AUDIO, TEXT, SHAPE, TRANSFORM, KEYFRAME, COLOR, EFFECTS, BEATS, LYRICS, SCENES, MASK, CHROMA, LAYERS, MARKER, RELINK }
 
 /** Keadaan editor untuk satu proyek yang sedang dibuka. Semua perubahan proyek lewat [run] atau [live]. */
 @Stable
@@ -109,7 +109,7 @@ class EditorState(project: Project, private val onChange: () -> Unit = {}) {
         history = history.everywhere { p -> p.copy(media = p.media.map { if (it.uri == uri) it.copy(missing = missing) else it }) }
     }
 
-    /** Ketukan dan scene adalah isi filenya, bukan hasil edit, jadi juga berlaku di semua langkah undo. */
+    /** Ketukan, scene, dan lirik adalah isi filenya, bukan hasil edit, jadi juga berlaku di semua langkah undo. */
     fun learn(uri: String, change: (Media) -> Media) {
         history = history.everywhere { p -> p.copy(media = p.media.map { if (it.uri == uri) change(it) else it }) }
     }
@@ -225,7 +225,7 @@ fun Layer.supports(p: Panel): Boolean = when (p) {
     Panel.MASK, Panel.EFFECTS -> isVisual
     Panel.CHROMA -> type == LayerType.VIDEO || type == LayerType.IMAGE
     Panel.AUDIO -> hasSpeed
-    Panel.BEATS -> type == LayerType.AUDIO
+    Panel.BEATS, Panel.LYRICS -> type == LayerType.AUDIO
     Panel.SCENES -> type == LayerType.VIDEO
     else -> true
 }

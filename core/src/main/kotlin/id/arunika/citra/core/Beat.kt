@@ -182,8 +182,13 @@ class BeatFinder(rate: Int) {
  * Ketukan atau pergantian scene yang ditandai di klip ini, dalam waktu timeline dan tepat di batas frame. [Layer.beatStep] dan [Layer.beatShift]
  * dihitung per setengah ketukan, supaya tempo yang terbaca setengahnya dan ketukan yang jatuh di sela tetap bisa dibetulkan.
  */
-fun Project.marksOf(l: Layer): List<Long> {
-    if (l.type == LayerType.VIDEO && l.sceneMarks) return sceneMarks(l)
+fun Project.marksOf(l: Layer): List<Long> = when {
+    l.type == LayerType.VIDEO && l.sceneMarks -> sceneMarks(l)
+    l.type == LayerType.AUDIO && l.lyricMarks -> (beatMarks(l) + lyricMarks(l)).sorted()
+    else -> beatMarks(l)
+}
+
+private fun Project.beatMarks(l: Layer): List<Long> {
     val beats = media(l.mediaId)?.beats.orEmpty()
     if (l.type != LayerType.AUDIO || l.beatStep <= 0 || beats.isEmpty()) return emptyList()
     val halves = beats.zipWithNext { a, b -> listOf(a, (a + b) / 2) }.flatten() + beats.last()
@@ -198,7 +203,7 @@ fun Project.cutsToBeats(compId: String, audioId: String): Edit {
     for (l in composition(compId).mainTrack.dropLast(1)) {
         if (l.locked) continue
         val c = p.composition(compId)
-        val marks = p.marksOf(c.find(audioId) ?: break)
+        val marks = p.beatMarks(c.find(audioId) ?: break)
         val start = c.startOf(l.id, fps)
         val end = c.endOf(l.id, fps)
         val longest = sourceLimit(l)?.let { start + floorToFrame((it - l.sourceIn) * 100 / l.speedPercent, fps) } ?: Long.MAX_VALUE

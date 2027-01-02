@@ -15,13 +15,16 @@ android {
     namespace = "id.arunika.citra"
     compileSdk = 37
     compileSdkMinor = 1
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "id.arunika.citra"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.7.7"
+        versionCode = 19
+        versionName = "0.7.8"
+        // Lirik otomatis hanya untuk HP 64 bit. Di HP 32 bit, bagian lain aplikasi tetap jalan.
+        externalNativeBuild { cmake { abiFilters += "arm64-v8a"; arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release") } }
     }
 
     signingConfigs {
@@ -46,6 +49,14 @@ android {
             signingConfig = signingConfigs.findByName("rilis")
         }
     }
+
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+
+    // Modelnya dibaca langsung dari APK, jadi tidak boleh dikompres.
+    androidResources { noCompress += "bin" }
+
+    // whisper.cpp memilih library yang paling cepat untuk HP ini dari folder, jadi library-nya harus dibongkar saat dipasang.
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     buildFeatures {
         compose = true

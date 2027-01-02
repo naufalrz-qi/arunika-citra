@@ -6,7 +6,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import id.arunika.citra.core.BeatFinder
 import id.arunika.citra.core.RATE
+import id.arunika.citra.core.SECOND
+import id.arunika.citra.core.SPEECH_RATE
 import id.arunika.citra.core.SoundFile
+import id.arunika.citra.core.SpeechSound
 import id.arunika.citra.core.toMicros
 import kotlin.math.PI
 import kotlin.math.abs
@@ -158,6 +161,18 @@ class AudioSource(from: Long = 0, open: (MediaExtractor) -> Unit) : SoundFile {
             for (i in (at - from).toInt() until count) { var v = 0f; for (c in 0 until channels) v += pcm[i * channels + c]; finder.add(v / channels / 32768f); at++ }
         } while (next())
         return finder.beats()
+    }
+
+    /** Suara dari waktu [start] sampai [end] untuk pengenal kata. [alive] seperti di [peaks]. */
+    fun speech(start: Long, end: Long, alive: () -> Unit): FloatArray {
+        val sound = SpeechSound(rate, ((end - start) * SPEECH_RATE / SECOND).toInt())
+        val first = start * hz / SECOND
+        val last = end * hz / SECOND
+        do {
+            alive()
+            for (i in 0 until count) { var v = 0f; for (c in 0 until channels) v += pcm[i * channels + c]; sound.add(from + i - first, v / channels / 32768f) }
+        } while (from + count < last && next())
+        return sound.done()
     }
 
     override fun release() { runCatching { codec.stop() }; codec.release(); extractor.release() }

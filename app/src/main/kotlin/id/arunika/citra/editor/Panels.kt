@@ -106,6 +106,7 @@ fun PanelHost(app: AppModel, s: EditorState, panel: Panel, modifier: Modifier) =
                         Panel.COLOR -> ColorPanel(s, l)
                         Panel.EFFECTS -> EffectsPanel(s, l)
                         Panel.BEATS -> BeatsPanel(app, s, l)
+                        Panel.LYRICS -> LyricsPanel(app, s, l)
                         Panel.SCENES -> ScenesPanel(app, s, l)
                         Panel.MASK -> MaskPanel(s, l)
                         Panel.CHROMA -> ChromaPanel(s, l)
@@ -131,6 +132,7 @@ private fun title(p: Panel) = when (p) {
     Panel.COLOR -> "Color"
     Panel.EFFECTS -> "Effects"
     Panel.BEATS -> "Beats"
+    Panel.LYRICS -> "Lyrics"
     Panel.SCENES -> "Scenes"
     Panel.MASK -> "Mask"
     Panel.CHROMA -> "Chroma key"
@@ -390,6 +392,42 @@ private fun BeatsPanel(app: AppModel, s: EditorState, l: Layer) {
     }
     val bpm = 60.0 * SECOND * (beats.size - 1) / (beats.last() - beats.first())
     Note("About ${bpm.roundToInt()} beats per minute. Clips and edges you drag snap to the marks.")
+}
+
+@Composable
+private fun LyricsPanel(app: AppModel, s: EditorState, l: Layer) {
+    val m = s.project.media(l.mediaId) ?: return
+    val lyrics = m.lyrics
+    var again by rememberSaveable(l.id) { mutableStateOf(false) }
+    var writing by rememberSaveable(l.id) { mutableStateOf(false) }
+    if (m.missing) return Note("This sound's file is missing. Choose it again first.")
+    if (lyrics == null || again) {
+        LaunchedEffect(m.id, app.searching == null) { if (app.searching == null) app.findLyrics(m, l) }
+        // Hasilnya objek baru, jadi yang berubah berarti sudah selesai didengarkan.
+        val before = remember { lyrics }
+        if (lyrics !== before) again = false
+        return Note("Listening to the words${if (app.searched > 0) "… ${(app.searched * 100).roundToInt()}%" else "…"} This can take a few minutes. You can close this panel and keep editing, but keep the app open.")
+    }
+    // Klip yang dipanjangkan bisa punya bagian yang belum didengar. Tidak langsung didengarkan lagi, supaya lirik yang sudah dibetulkan tidak hilang.
+    val whole = lyrics.from <= l.sourceIn && lyrics.to >= l.sourceOut
+    val found = s.project.lyricsIn(l).size
+    val made = s.comp.layers.any { it.captionOf == l.id }
+    ChoiceRow {
+        if (found > 0) Act(if (made) "Update text" else "Add as text", icon = Icons.Text) { s.runEdit { it.captions(s.compId, l.id) } }
+        if (lyrics.lines.isNotEmpty()) Act("Edit lyrics", icon = Icons.Lyrics) { writing = true }
+        if (found > 0) Choice("Show marks", l.lyricMarks) { s.editSelected { it.copy(lyricMarks = !it.lyricMarks) } }
+        if (!whole || found == 0) Act("Listen again") { again = true }
+    }
+    Note(
+        when {
+            !whole -> "Part of this clip hasn't been heard yet. Listening again replaces the lyrics you have now."
+            found == 0 -> "No words were found in this clip."
+            else -> "${count(found, "line")} heard. Some words will be wrong. Fix them in Edit lyrics, or paste the right lyrics there. The timing stays."
+        },
+    )
+    if (writing) AskDialog("Edit lyrics", lyrics.lines.joinToString("\n") { it.text }, "Save", hint = "one line of lyrics per row", singleLine = false, onDismiss = { writing = false }) { v ->
+        s.runEdit { it.retext(s.compId, l.id, v) }; writing = false
+    }
 }
 
 @Composable

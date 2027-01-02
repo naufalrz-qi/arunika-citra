@@ -10,6 +10,7 @@ Nama aplikasinya masih sementara. Tampilannya berbahasa Inggris.
 - **Preview** digambar GPU dengan video dan suara asli, dan gambarnya mengikuti jam suara. Video di atas 720p dibuatkan salinan 540p (proxy) di latar belakang supaya tetap lancar. Proxy bisa dihapus dari Settings
 - **Timeline**: split, trim, urutkan, kecepatan 25% sampai 400%, marker, layer bebas, dan snap. Satu baris layer bisa berisi banyak klip. Klip bisa digeser antarbaris dan ke track utama, dan suara video bisa dipisah jadi layer sendiri. Editornya bisa dipakai tegak maupun landscape
 - **Ketukan musik**: ketukan di klip musik dicari otomatis lalu ditandai. Klip yang digeser atau di-trim menempel ke tandanya, dan semua potongan di track utama bisa dipindah ke ketukan terdekat sekaligus
+- **Lirik musik**: kata yang dinyanyikan didengarkan di HP, tanpa internet. Awal setiap baris diberi tanda, dan semua barisnya bisa dijadikan teks sekaligus. Lirik yang benar bisa ditempel, dan waktunya dicocokkan sendiri. Hanya untuk HP 64 bit
 - **Pergantian scene**: potongan di dalam video dicari otomatis lalu ditandai, dan klipnya bisa dipotong di semua tanda sekaligus
 - **Transisi**: 17 jenis, termasuk zoom, whip pan, dan spin dengan motion blur. Arah, kekuatan, dan cepat lambatnya bisa diatur
 - **Keyframe** untuk posisi, ukuran, rotasi, opacity, volume, dan warna. Mengubah nilainya langsung membuat keyframe, dengan 5 kurva jadi dan grafik yang bisa digeser
@@ -36,13 +37,14 @@ Setiap proyek adalah satu folder di penyimpanan aplikasi, berisi `project.json`,
 
 ## Memasang di HP
 
-Butuh Android 10 atau lebih baru. Unduh file APK dari halaman **Releases**, buka di HP, lalu izinkan pemasangan dari sumber ini kalau diminta.
+Butuh Android 10 atau lebih baru, dan ruang kosong sekitar 500 MB karena model pengenal lirik ikut di dalam APK. Unduh file APK dari halaman **Releases**, buka di HP, lalu izinkan pemasangan dari sumber ini kalau diminta.
 
 ## Membangun sendiri
 
-Buka folder ini di Android Studio versi stabil terbaru, atau lewat terminal dengan JDK 17 atau lebih baru:
+Buka folder ini di Android Studio versi stabil terbaru, atau lewat terminal dengan JDK 17 atau lebih baru. NDK 28.2.13676358 dan CMake 3.22.1 juga dibutuhkan, dan bisa dipasang dari SDK Manager.
 
 ```
+git submodule update --init
 ./gradlew :core:test :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
 ```
@@ -51,6 +53,15 @@ Test di `app` menjalankan aplikasi tanpa emulator, dan menyimpan tangkapan layar
 
 - `core`: logika edit dan penyimpanan proyek dalam Kotlin murni, tanpa Android
 - `app`: layar, timeline, preview, dan panel dengan Jetpack Compose
+- `whisper`: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.6, dipakai untuk mendengarkan lirik
+
+Model untuk lirik (190 MB) terlalu besar untuk GitHub. Unduh [ggml-small-q5_1.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin), lalu taruh di `app/src/main/assets`. Tanpa file ini, aplikasinya tetap bisa dibangun dan hanya lirik otomatis yang tidak jalan. SHA-256-nya:
+
+```
+ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+```
+
+whisper.cpp dan model Whisper dari OpenAI memakai lisensi MIT. Isinya ada di `app/src/main/assets/whisper-license.txt`.
 
 ## Membuat APK rilis
 

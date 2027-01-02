@@ -7,8 +7,12 @@ rahasia.properties
 PRD.md
 egm_*
 
+# Model pengenal kata 190 MB, terlalu besar untuk GitHub. Cara mengambilnya ada di README.md.
+app/src/main/assets/*.bin
+
 # Hasil build dan setelan komputer masing-masing
 .gradle/
+.cxx/
 build/
 .kotlin/
 local.properties

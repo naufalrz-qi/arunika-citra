@@ -26,6 +26,7 @@ import id.arunika.citra.engine.Export
 import id.arunika.citra.engine.NoSpace
 import id.arunika.citra.engine.Player
 import id.arunika.citra.engine.discardUnfinished
+import id.arunika.citra.engine.findLyrics
 import id.arunika.citra.engine.findScenes
 import id.arunika.citra.engine.makeProxy
 import id.arunika.citra.render.Assets
@@ -264,21 +265,35 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Media yang ketukan atau scene-nya sedang dicari, dan kemajuannya. */
+    /** Media yang ketukan, scene, atau liriknya sedang dicari, dan kemajuannya. */
     var searching by mutableStateOf<String?>(null)
         private set
     var searched by mutableFloatStateOf(0f)
         private set
 
     /** Mencari ketukan di file [m], lalu menandainya di klip [layerId]. */
-    fun findBeats(m: Media, layerId: String) = search(m, layerId, "beats", { beats(getApplication(), m) { it(0f) } }, { copy(beats = it) }) { if (it.beatStep == 0) it.copy(beatStep = 2) else it }
+    fun findBeats(m: Media, layerId: String) = search(m, layerId, "beats", { beats(getApplication(), m) { it(0f) } }) { found ->
+        learn(m.uri) { it.copy(beats = found) }
+        if (found.isEmpty()) null else { l -> if (l.beatStep == 0) l.copy(beatStep = 2) else l }
+    }
 
     /** Mencari pergantian scene di video [m], lalu menandainya di klip [layerId]. */
-    fun findScenes(m: Media, layerId: String) =
-        search(m, layerId, "scene changes", { findScenes(getApplication(), m.uri, toMicros(m.duration), it) }, { copy(scenes = it) }) { it.copy(sceneMarks = true) }
+    fun findScenes(m: Media, layerId: String) = search(m, layerId, "scene changes", { findScenes(getApplication(), m.uri, toMicros(m.duration), it) }) { found ->
+        learn(m.uri) { it.copy(scenes = found) }
+        if (found.isEmpty()) null else { l -> l.copy(sceneMarks = true) }
+    }
 
-    /** Satu pencarian sekali jalan. Berhenti sementara selama preview berjalan, dan batal kalau proyeknya ditutup. */
-    private fun search(m: Media, layerId: String, what: String, find: ((Float) -> Unit) -> List<Long>, learn: Media.(List<Long>) -> Media, mark: (Layer) -> Layer) {
+    /** Mendengarkan lirik di bagian file [m] yang dipakai klip [l], lalu menandai awal setiap barisnya. */
+    fun findLyrics(m: Media, l: Layer) = search(m, l.id, "lyrics", { findLyrics(getApplication(), m, l.sourceIn, l.sourceOut, it) }) { found ->
+        learn(m.uri) { it.copy(lyrics = found) }
+        if (found.lines.isEmpty()) null else { k -> k.copy(lyricMarks = true) }
+    }
+
+    /**
+     * Satu pencarian sekali jalan. Berhenti sementara selama preview berjalan, dan batal kalau proyeknya ditutup.
+     * [learn] menyimpan hasilnya, lalu mengembalikan cara menandai klipnya, atau null kalau tidak ada yang ditemukan.
+     */
+    private fun <T> search(m: Media, layerId: String, what: String, find: ((Float) -> Unit) -> T, learn: EditorState.(T) -> ((Layer) -> Layer)?) {
         val open = editor ?: return
         if (searching != null) return
         searching = m.id; searched = 0f
@@ -297,14 +312,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             searching = null
-            found.onSuccess { list ->
-                log("search", "${list.size} $what in ${m.id}, ${SystemClock.elapsedRealtime() - from} ms")
-                open.learn(m.uri) { it.learn(list) }
-                if (list.isNotEmpty() && open.project.findComposition(comp)?.find(layerId) != null) open.run { p -> p.change(comp, layerId, mark) }
+            found.onSuccess { result ->
+                log("search", "$what in ${m.id}, ${SystemClock.elapsedRealtime() - from} ms")
+                val mark = open.learn(result)
+                if (mark != null && open.project.findComposition(comp)?.find(layerId) != null) open.run { p -> p.change(comp, layerId, mark) }
             }.onFailure {
                 if (it is CancellationException) return@onFailure
                 log("error", "${open.project.id} can't find $what in ${m.id}: $it")
-                open.panel = null; open.message = "“${m.name}” couldn't be read, so its $what are unknown. Try again, or choose the file again."
+                open.panel = null
+                open.message = if (it is UnsatisfiedLinkError) "Lyrics need a 64-bit phone. You can still add text by hand."
+                else "“${m.name}” couldn't be read, so its $what are unknown. Try again, or choose the file again."
             }
         }
     }

@@ -37,6 +37,8 @@ data class Media(
     val beats: List<Long>? = null,
     /** Waktu frame pertama setiap scene baru di dalam file. Null berarti belum pernah dicari. */
     val scenes: List<Long>? = null,
+    /** Null berarti belum pernah didengarkan. */
+    val lyrics: Lyrics? = null,
 )
 
 @Serializable
@@ -181,6 +183,10 @@ data class Layer(
     val beatShift: Int = 0,
     /** Pergantian scene di klip video ini diberi tanda. */
     val sceneMarks: Boolean = false,
+    /** Awal setiap baris lirik di klip suara ini diberi tanda. */
+    val lyricMarks: Boolean = false,
+    /** Teks ini dibuat dari lirik klip suara dengan id ini. */
+    val captionOf: String? = null,
 ) {
     val rowId: String get() = row.ifEmpty { id }
 

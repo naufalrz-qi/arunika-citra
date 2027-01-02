@@ -230,6 +230,7 @@ private fun Tools(s: EditorState) = Box(Modifier.fillMaxWidth().background(Citra
             if (l.text != null) Tool(Icons.Text, "Text") { open(Panel.TEXT) }
             if (l.shape != null) Tool(Icons.Shape, "Style") { open(Panel.SHAPE) }
             if (l.supports(Panel.BEATS)) Tool(Icons.Beat, "Beats") { open(Panel.BEATS) }
+            if (l.supports(Panel.LYRICS)) Tool(Icons.Lyrics, "Lyrics") { open(Panel.LYRICS) }
             Tool(Icons.Split, "Split") { s.playing = false; s.split() }
             Tool(Icons.Trash, "Delete") { s.delete() }
             Tool(Icons.Copy, "Duplicate") { s.duplicate() }

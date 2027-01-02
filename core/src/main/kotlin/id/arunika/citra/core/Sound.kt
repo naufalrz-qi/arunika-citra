@@ -11,6 +11,21 @@ import kotlin.math.sin
 const val RATE = 48_000
 /** SECOND habis dibagi [RATE], jadi waktu setiap sampel selalu bilangan bulat. */
 const val SAMPLE = SECOND / RATE
+/** Laju yang diminta pengenal kata, satu saluran. */
+const val SPEECH_RATE = 16_000
+
+/** Mengubah suara berlaju [rate] ke [SPEECH_RATE]. Sampel yang jatuh di tempat yang sama dirata-rata, dan yang tidak pernah diisi tetap hening. */
+class SpeechSound(private val rate: Int, size: Int) {
+    private val sum = FloatArray(size)
+    private val count = IntArray(size)
+
+    fun add(at: Long, value: Float) {
+        val from = Math.floorDiv(at * SPEECH_RATE, rate.toLong())
+        for (i in from..maxOf(from, Math.floorDiv((at + 1) * SPEECH_RATE, rate.toLong()) - 1)) if (i in sum.indices) { sum[i.toInt()] += value; count[i.toInt()]++ }
+    }
+
+    fun done(): FloatArray = FloatArray(sum.size) { if (count[it] == 0) 0f else sum[it] / count[it] }
+}
 
 /** Satu file yang terdengar dari [from] sampai [to] di timeline, termasuk yang ada di dalam composition. */
 class Strand internal constructor(val key: String, val media: Media, val from: Long, val to: Long, private val chain: List<Link>, private val fps: Int) {

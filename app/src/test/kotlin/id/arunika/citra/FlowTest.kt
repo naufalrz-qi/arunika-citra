@@ -1,6 +1,7 @@
 package id.arunika.citra
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -168,6 +169,24 @@ class FlowTest : Shots() {
         assertTrue("${now().curve}", now().curve != Curve.EaseIn); assertEquals("Satu geseran satu undo", steps + 1, s.history.past.size)
         tap("Effect"); tap("Glitch"); assertEquals("Flow tetap dipakai", TransitionType.GLITCH, now().type); assertNotNull(now().curve); tap("None"); assertTrue(s.comp.transitions.none { it.leftId == s.selected!!.id })
         tap("Flow"); ui.onNodeWithText("Choose a transition first", substring = true).assertExists()
+    }
+
+    @Test fun `lirik jadi teks, lalu dibetulkan`() {
+        reels(0.0); val l = s.comp.layers.first { it.type == LayerType.AUDIO }; val m = s.project.media(l.mediaId)!!; val layers = s.comp.layers.size
+        // Di komputer tidak ada pengenal katanya, jadi alasannya harus terlihat. Hasilnya diisi langsung di bawah.
+        s.select(l.id); ui.waitForIdle(); tool("Lyrics"); until("gagal mendengarkan") { s.message != null }; assertNull(s.panel); s.message = null
+        val words = listOf(0.5 to "Play away can hide", 2.5 to "Wondering how could I", 4.5 to "Let it get this way", 8.0 to "Through all the pain")
+        val heard = words.flatMap { (at, row) -> row.split(" ").mapIndexed { i, w -> Heard(seconds(at + i * 0.3), (if (i == 0) "\n" else " ") + w) } }
+        s.learn(m.uri) { it.copy(lyrics = Lyrics(l.sourceIn, l.sourceOut, heard)) }; s.run { p -> p.change(s.compId, l.id) { it.copy(lyricMarks = true) } }; ui.waitForIdle()
+        tool("Lyrics"); shot("63-lirik"); ui.onNodeWithText("4 lines heard", substring = true).assertExists()
+        tap("Add as text"); assertEquals("Added 4 lines of text.", s.message); assertEquals(layers + 4, s.comp.layers.size); s.message = null
+        tap("Edit lyrics")
+        // Lirik yang panjang digulung di dalam kolomnya, jadi tombolnya tetap terlihat.
+        ui.onNode(hasSetTextAction()).performTextReplacement("la la la\n".repeat(80)); ui.onNodeWithText("Save").assertIsDisplayed()
+        ui.onNode(hasSetTextAction()).performTextReplacement("Lay awake at night\nWondering how could I\nLet it get this way\nThrough all the pain"); tap("Save")
+        assertEquals("Updated 4 lines of text.", s.message); assertEquals("Lay awake at night", s.comp.layers.first { it.captionOf == l.id }.text!!.text); s.message = null
+        ui.onNodeWithText("Update text").assertExists(); s.seek(3 * SECOND); s.panel = null; ui.waitForIdle(); shot("65-lirik-di-timeline")
+        tap("Undo"); assertEquals("Play away can hide", s.comp.layers.first { it.captionOf == l.id }.text!!.text); tap("Undo"); assertEquals(layers, s.comp.layers.size)
     }
 
     @Test fun `scene ditandai lalu dipotong`() {
