@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,6 +85,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(app, s)
+        HorizontalDivider(color = Citra.Raised)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             PreviewView(s, app.renderer, player, Modifier.fillMaxSize())
             s.message?.let {
@@ -98,6 +100,7 @@ fun EditorScreen(app: AppModel, s: EditorState) {
         val panel = s.panel
         val compact = s.selected != null && panel != null && panel != Panel.LAYERS && panel != Panel.IMPORT && panel != Panel.SHAPES
         TimelineView(s, app.renderer, compact, Modifier.height(if (compact) (if (s.comp.isMain(s.selected!!.id)) 94.dp else 82.dp + SLIM) else if (panel != null) 188.dp else 244.dp))
+        HorizontalDivider(color = Citra.Control)
         if (panel != null) PanelHost(app, s, panel) else Box(Modifier.fillMaxWidth().background(Citra.Raised).height(72.dp), Alignment.CenterStart) { Tools(s) }
     }
 }

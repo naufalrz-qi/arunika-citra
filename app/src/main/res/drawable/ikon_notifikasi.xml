@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Bentuk ikon aplikasi dalam satu warna, karena Android hanya memakai siluetnya. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="48" android:viewportHeight="48">
-    <group android:translateX="-30" android:translateY="-34">
-        <path android:fillColor="#FFFFFF" android:pathData="M38,56a16,16 0 0,1 32,0zM32,60h30v6h-30zM65,60h11v6h-11zM42,70h34v6h-34z" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="-27" android:translateY="-27">
+        <path android:fillColor="#FFFFFF" android:pathData="M29,54a25,25 0 0,1 50,0zM29.18,57H60V63.5H30.88A25,25 0 0,1 29.18,57zM63,57H78.82A25,25 0 0,1 77.12,63.5H63zM32.35,66.5H75.65A25,25 0 0,1 70.82,72.5H37.18A25,25 0 0,1 32.35,66.5zM41.24,75.5H66.76A25,25 0 0,1 54,79H54A25,25 0 0,1 41.24,75.5z" />
     </group>
 </vector>

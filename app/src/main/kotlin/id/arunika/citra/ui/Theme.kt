@@ -15,16 +15,16 @@ import id.arunika.citra.core.LayerType
 
 /**
  * Abu-abu di sekitar gambar sengaja netral, tanpa rona, supaya mata tidak salah menilai warna video.
- * Tempat bekerja (preview dan timeline) gelap, tempat tombol terang, jadi batasnya terlihat tanpa harus dibaca.
+ * Tempat bekerja (preview dan timeline) paling gelap, tempat tombol lebih terang. Karena semuanya gelap, batasnya dipertegas garis tipis.
  * Warna hanya dipakai untuk memberi tahu jenis layer, dan jaraknya dibuat sejauh mungkin supaya tidak tertukar.
  */
 object Citra {
-    val Surround = Color(0xFF121212)
-    val Base = Color(0xFF242424)
-    val Raised = Color(0xFF383838)
-    val Control = Color(0xFF585858)
-    val Bright = Color(0xFFF0F0EE)
-    val Dim = Color(0xFFB4B4B2)
+    val Surround = Color(0xFF080808)
+    val Base = Color(0xFF161616)
+    val Raised = Color(0xFF2A2A2A)
+    val Control = Color(0xFF4E4E4E)
+    val Bright = Color(0xFFF6F6F4)
+    val Dim = Color(0xFFB8B8B6)
     val Sun = Color(0xFFF7D070)
     val OnColor = Color(0xFF1C1C1C)
     val Alert = Color(0xFFFF8A80)

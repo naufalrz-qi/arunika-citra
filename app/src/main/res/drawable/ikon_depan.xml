@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Matahari terbit. Separuh bawahnya potongan klip di timeline. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F7D070" android:pathData="M38,56a16,16 0 0,1 32,0z" />
-    <path android:fillColor="#E88B8B" android:pathData="M32,60h30v6h-30z" />
-    <path android:fillColor="#8FB4E3" android:pathData="M65,60h11v6h-11z" />
-    <path android:fillColor="#A893DC" android:pathData="M42,70h34v6h-34z" />
+    <path android:fillColor="#F7D070" android:pathData="M29,54a25,25 0 0,1 50,0z" />
+    <path android:fillColor="#F284B6" android:pathData="M29.18,57H60V63.5H30.88A25,25 0 0,1 29.18,57z" />
+    <path android:fillColor="#74AEF5" android:pathData="M63,57H78.82A25,25 0 0,1 77.12,63.5H63z" />
+    <path android:fillColor="#B893FA" android:pathData="M32.35,66.5H75.65A25,25 0 0,1 70.82,72.5H37.18A25,25 0 0,1 32.35,66.5z" />
+    <path android:fillColor="#F79C52" android:pathData="M41.24,75.5H66.76A25,25 0 0,1 54,79H54A25,25 0 0,1 41.24,75.5z" />
 </vector>

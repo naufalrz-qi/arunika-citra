@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -85,6 +87,8 @@ fun PreviewView(s: EditorState, renderer: Renderer, player: Player, modifier: Mo
         },
         place, update = { it.holder.setFixedSize(w, h); it.keepScreenOn = s.playing },
     )
+    // Tepi kanvas tetap terlihat walaupun gambarnya hitam.
+    Spacer(place.drawBehind { val w = 1.dp.toPx(); drawRect(Citra.Control, Offset(-w / 2, -w / 2), Size(size.width + w, size.height + w), style = Stroke(w)) })
     // Lapisan di atas gambarnya: bingkai pilihan, garis bantu, dan semua gestur.
     Canvas(
         place.clipToBounds()
